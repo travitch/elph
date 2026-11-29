@@ -95,6 +95,65 @@ is made of."
                :echo first-goal)
        (list nil)))))
 
+(defvar-local nael-eglot--inflight nil
+  "Alist mapping each request method to the id of its pending request.
+
+There is at most one pending request per method: issuing a new one
+cancels its predecessor; see `nael-eglot--request'.")
+
+(defun nael-eglot--request (method handler)
+  "Request METHOD at point and call HANDLER with the response.
+
+HANDLER is called with nil if the request fails.  It is not called at
+all if the response no longer applies by the time it arrives: when a
+newer request for METHOD has been issued, when point has moved, or when
+the buffer has been edited.  ElDoc waits for every backend before
+displaying anything, so withholding the callback this way keeps the
+whole outdated display off the screen, and leaves what is shown there
+until the current position's documentation is ready.
+
+Without this, every cursor stop's response is displayed, even after
+point has left the line it describes: stepping through a proof shows
+each goal late, then replaces it with the right one moments later.
+
+Any pending request for METHOD is cancelled with `$/cancelRequest',
+which the Lean server honours, so that responses nobody will see do
+not hold up the one that matters."
+  (let* ((server (eglot--current-server-or-lose))
+         (buffer (current-buffer))
+         (pos (point))
+         (tick (buffer-chars-modified-tick))
+         (pending (alist-get method nael-eglot--inflight))
+         (id nil)
+         (current-p
+          (lambda ()
+            (and (buffer-live-p buffer)
+                 (with-current-buffer buffer
+                   (prog1 (and (eql (alist-get method nael-eglot--inflight)
+                                    id)
+                               (= (point) pos)
+                               (= (buffer-chars-modified-tick) tick))
+                     (when (eql (alist-get method nael-eglot--inflight)
+                                id)
+                       (setf (alist-get method nael-eglot--inflight
+                                        nil t)
+                             nil)))))))
+         (respond
+          (lambda (response)
+            (when (funcall current-p)
+              (with-current-buffer buffer
+                (funcall handler response))))))
+    (when pending
+      (jsonrpc-notify server :$/cancelRequest (list :id pending)))
+    (setq id (car (jsonrpc-async-request
+                   server method (eglot--TextDocumentPositionParams)
+                   :success-fn respond
+                   ;; Includes the server's reply to a cancellation,
+                   ;; which `current-p' then rejects.
+                   :error-fn (lambda (&rest _) (funcall respond nil))
+                   :timeout-fn (lambda () (funcall respond nil)))))
+    (setf (alist-get method nael-eglot--inflight) id)))
+
 (defun nael-eglot-eldoc-goal (cb &rest _)
   "ElDoc documentation function for plain goal.
 
@@ -104,11 +163,8 @@ Callback CB is provided to any member of
 The request target path is `$/lean/plainGoal' as documented here:
 https://leanprover-community.github.io/mathlib4_docs/Lean/Data/Lsp/\
 Extra.html#Lean.Lsp.PlainGoal"
-  (jsonrpc-async-request
-   (eglot--current-server-or-lose)
-   :$/lean/plainGoal
-   (eglot--TextDocumentPositionParams)
-   :success-fn (nael-eglot-eldoc-goal-fn cb #'plist-get))
+  (nael-eglot--request :$/lean/plainGoal
+                       (nael-eglot-eldoc-goal-fn cb #'plist-get))
   t)
 
 (defun nael-eglot-eldoc-term-goal-fn (cb get format)
@@ -141,12 +197,9 @@ Callback CB is provided to any member of
 The request target path is `$/lean/plainTermGoal' as documented here:
 https://leanprover-community.github.io/mathlib4_docs/Lean/Data/Lsp/\
 Extra.html#Lean.Lsp.PlainTermGoal"
-  (jsonrpc-async-request
-   (eglot--current-server-or-lose)
-   :$/lean/plainTermGoal
-   (eglot--TextDocumentPositionParams)
-   :success-fn (nael-eglot-eldoc-term-goal-fn
-                cb #'plist-get #'eglot--format-markup))
+  (nael-eglot--request :$/lean/plainTermGoal
+                       (nael-eglot-eldoc-term-goal-fn
+                        cb #'plist-get #'eglot--format-markup))
   t)
 
 ;;;###autoload
