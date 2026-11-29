@@ -1,4 +1,4 @@
-This is nael.info, produced by makeinfo version 7.1 from nael.texi.
+This is nael.info, produced by makeinfo version 7.2 from nael.texi.
 
 INFO-DIR-SECTION Emacs misc features
 START-INFO-DIR-ENTRY
@@ -17,8 +17,13 @@ Nael is a set of packages that extend GNU Emacs
 Lean4-Mode (https://github.com/leanprover-community/lean4-mode) with
 focus on simplicity, modularity and integration into Emacs' core.
 
-   The ‘nael’ package defines the major mode.  It also introduces simple
-and two-sided abbreviations per Abbrev
+   The ‘nael’ package defines the major mode.  Syntax highlighting,
+indentation, navigation and Imenu are driven by Emacs' built-in
+tree-sitter support
+(https://www.gnu.org/software/emacs/manual/html_node/elisp/Parsing-Program-Source.html),
+using the tree-sitter-lean (https://github.com/Julian/tree-sitter-lean)
+grammar, which Nael offers to install for you.  It also introduces
+simple and two-sided abbreviations per Abbrev
 (https://www.gnu.org/software/emacs/manual/html_node/emacs/Abbrevs.html)
 and Skeleton
 (https://www.gnu.org/software/emacs/manual/html_node/autotype/)
@@ -49,6 +54,13 @@ is preferred as LSP client.
 
 -- The Detailed Node Listing --
 
+Configuration
+
+* Grammar::
+* Highlighting::
+* Indentation::
+* Abbreviations::
+
 Installation
 
 * Installation from Melpa::
@@ -61,12 +73,12 @@ Installation from Sources
 
 Changelog
 
+* Version 0.9.0 from 2026-10-07: Version 090 from 2026-10-07.
 * Version 0.8.2 from 2026-02-22: Version 082 from 2026-02-22.
 * Version 0.8.0 from 2026-12-16: Version 080 from 2026-12-16.
 * Version 0.7.0 from 2025-12-15: Version 070 from 2025-12-15.
 * Version 0.6.2 from 2025-11-30: Version 062 from 2025-11-30.
 * Version 0.6.0 from 2025-11-30: Version 060 from 2025-11-30.
-
 
 
 File: nael.info,  Node: Get Started,  Next: Usage,  Prev: Top,  Up: Top
@@ -78,6 +90,11 @@ To install Nael the easy way, first set up Melpa
 (https://melpa.org/#/getting-started) as package-archive, then type ‘M-x
 package-install RET nael RET’.  For more detailed instructions, consult
 the _Installation_ chapter below.
+
+   When you open a Lean file for the first time, Nael offers to install
+the Lean tree-sitter grammar, which takes a few seconds.  Answer with
+‘y’.  See the _Grammar_ section below if you prefer to install it
+yourself, or if the question does not appear.
 
 
 File: nael.info,  Node: Usage,  Next: Configuration,  Prev: Get Started,  Up: Top
@@ -110,12 +127,28 @@ Language Server Protocol (LSP):
 
    Navigation:
 
-   • ‘M-a’ (‘forward-sentence’) go to beginning of current
-     sentence/block, or to previous one.
-   • ‘M-e’ (‘backward-sentence’) go to end of current sentence/block, or
-     to next one.
+   • ‘C-M-a’ (‘beginning-of-defun’) and ‘C-M-e’ (‘end-of-defun’) move to
+     the beginning or end of the surrounding declaration.
+   • ‘C-M-f’ (‘forward-sexp’), ‘C-M-d’ (‘down-list’) and ‘C-M-u’
+     (‘backward-up-list’) move across bracketed terms, Lean's Unicode
+     brackets like ‘⟨…⟩’, ‘⦃…⦄’ and ‘⌈…⌉’ included.
+   • ‘M-a’ (‘backward-sentence’) and ‘M-e’ (‘forward-sentence’) move to
+     the beginning or end of the current sentence.
    • ‘M-g i’ (‘imenu’) jumps to an interactively chosen definition in
      current buffer.
+   • ‘M-x outline-minor-mode’ folds and unfolds declarations, namespaces
+     and sections.
+
+   Indentation:
+
+   • ‘TAB’ (‘indent-for-tab-command’) indents the current line, ‘C-M-\’
+     (‘indent-region’) the active region.
+   • Nael indents from the parse tree, not from a set of regular
+     expressions.  Where the grammar cannot make sense of a construct —
+     Lean's ‘for’ and ‘while’ loops, for example, are not modeled by it
+     — the affected lines are left exactly as you wrote them, since
+     Lean's indentation is significant and a wrong guess would change
+     what your code means.
 
    Comments:
 
@@ -123,7 +156,7 @@ Language Server Protocol (LSP):
      no region is active, creates a comment at end of line.
    • ‘M-q’ (‘prog-fill-reindent-defun’) fills the string- or
      comment-paragraph at point, or reindents the point-surrounding
-     code.
+     declaration.
 
 
 File: nael.info,  Node: Configuration,  Next: Installation,  Prev: Usage,  Up: Top
@@ -147,7 +180,92 @@ lsp-mode) when Nael is started, customize ‘nael-mode-hook’ as follows:
      (add-hook 'nael-mode-hook #'abbrev-mode)
      (add-hook 'nael-mode-hook #'eglot-ensure)
 
-   Nael's Abbrev tables use the ‘:regexp’ property which is incompatible
+* Menu:
+
+* Grammar::
+* Highlighting::
+* Indentation::
+* Abbreviations::
+
+
+File: nael.info,  Node: Grammar,  Next: Highlighting,  Up: Configuration
+
+3.1 Grammar
+===========
+
+Nael needs the Lean tree-sitter grammar tree-sitter-lean
+(https://github.com/Julian/tree-sitter-lean).  The recipe to build it
+from source is the ‘nael-grammar-recipe’ option, which Nael appends to
+‘treesit-language-source-alist’; an entry for ‘lean’ that you have added
+there yourself takes precedence.  The recipe pins a revision on purpose,
+because tree-sitter grammars rename and restructure nodes between
+releases, which would silently leave highlighting and indentation doing
+nothing.
+
+   Nael offers to install the grammar when you first visit a Lean file.
+You can also install it yourself at any time with ‘M-x
+treesit-install-language-grammar RET lean RET’, and check an existing
+installation by evaluating ‘(treesit-ready-p 'lean)’.  Either way, Git
+and a C compiler need to be available, and the resulting shared library
+lands in ‘~/.emacs.d/tree-sitter/’.  The rest of Nael — abbreviations,
+LSP, compilation — works without the grammar, so a Lean buffer stays
+usable if the installation fails.
+
+
+File: nael.info,  Node: Highlighting,  Next: Indentation,  Prev: Grammar,  Up: Configuration
+
+3.2 Highlighting
+================
+
+How much of the syntax is highlighted is governed by the Emacs-wide
+‘treesit-font-lock-level’ option, which defaults to 3.  Level 1
+highlights comments and the names that declarations introduce, level 2
+adds keywords, commands like ‘#eval’ and strings, level 3 adds types,
+built-ins, constants, numbers, escape sequences and string
+interpolation, and level 4 adds operators, brackets, delimiters,
+function calls, field accesses and variable references.  Changing the
+option takes effect in existing buffers:
+
+     (setopt treesit-font-lock-level 4)
+
+   To highlight only some of what a level offers, remove features from
+‘nael-font-lock-feature-list’ before Nael is loaded, or call
+‘treesit-font-lock-recompute-features’ in a buffer-local hook.  Note
+that the Lean language server supplies semantic highlighting of its own
+when Eglot or lsp-mode is attached, which takes precedence over Nael's
+queries.
+
+
+File: nael.info,  Node: Indentation,  Next: Abbreviations,  Prev: Highlighting,  Up: Configuration
+
+3.3 Indentation
+===============
+
+‘nael-indent-offset’, 2 by default, is the width of one indentation
+step.
+
+   ‘nael-indent-signature-offset’, 4 by default, is the width used for
+the continuation of a wrapped declaration signature.  Lean's style guide
+indents such a continuation twice as far as the declaration's body, so
+that the two can be told apart:
+
+     theorem foo (n : Nat) :
+         0 < n + 1 := by
+       omega
+
+   Set it to the value of ‘nael-indent-offset’ to indent both alike, as
+some projects prefer.
+
+   Both options are marked safe for file- and directory-local variables,
+so a project can carry its own convention in its ‘.dir-locals.el’.
+
+
+File: nael.info,  Node: Abbreviations,  Prev: Indentation,  Up: Configuration
+
+3.4 Abbreviations
+=================
+
+Nael's Abbrev tables use the ‘:regexp’ property which is incompatible
 (https://github.com/minad/cape/discussions/158#discussioncomment-14687758)
 with Company (https://github.com/company-mode/company-mode)'s
 ‘company-abbrev’ and Cape (https://github.com/minad/cape)'s
@@ -163,8 +281,14 @@ File: nael.info,  Node: Installation,  Next: Changelog,  Prev: Configuration,  U
 4 Installation
 **************
 
-Nael's LSP-based features (via Eglot or lsp-mode), require Lean version
-4 to be installed (https://lean-lang.org/install/manual/).
+Nael requires Emacs version 30.1 or newer, built with tree-sitter
+support, which is the default since Emacs 29.  Evaluate
+‘(treesit-available-p)’ to make sure.  Nael also needs the Lean
+tree-sitter grammar; see the _Grammar_ section of the _Configuration_
+chapter above.
+
+   Nael's LSP-based features (via Eglot or lsp-mode), require Lean
+version 4 to be installed (https://lean-lang.org/install/manual/).
 
 * Menu:
 
@@ -311,6 +435,7 @@ File: nael.info,  Node: Changelog,  Next: License and Maintenance,  Prev: Instal
 
 * Menu:
 
+* Version 0.9.0 from 2026-10-07: Version 090 from 2026-10-07.
 * Version 0.8.2 from 2026-02-22: Version 082 from 2026-02-22.
 * Version 0.8.0 from 2026-12-16: Version 080 from 2026-12-16.
 * Version 0.7.0 from 2025-12-15: Version 070 from 2025-12-15.
@@ -318,9 +443,50 @@ File: nael.info,  Node: Changelog,  Next: License and Maintenance,  Prev: Instal
 * Version 0.6.0 from 2025-11-30: Version 060 from 2025-11-30.
 
 
-File: nael.info,  Node: Version 082 from 2026-02-22,  Next: Version 080 from 2026-12-16,  Up: Changelog
+File: nael.info,  Node: Version 090 from 2026-10-07,  Next: Version 082 from 2026-02-22,  Up: Changelog
 
-5.1 Version 0.8.2 from 2026-02-22
+5.1 Version 0.9.0 from 2026-10-07
+=================================
+
+   • Nael is now a tree-sitter based major mode.  Highlighting,
+     indentation, Imenu, declaration navigation and Outline headings are
+     all derived from the parse tree of the tree-sitter-lean
+     (https://github.com/Julian/tree-sitter-lean) grammar instead of
+     from regular expressions.  Nael offers to install that grammar; see
+     ‘nael-grammar-recipe’ and the _Grammar_ section of the
+     _Configuration_ chapter.
+   • Nael now requires Emacs version 30.1 (instead of 29.1).
+   • New: Indentation.  Previous versions had no indentation rules of
+     their own, so ‘TAB’ fell back to ‘indent-relative’, which merely
+     copies the indentation of the line above.  See the new
+     ‘nael-indent-offset’ and ‘nael-indent-signature-offset’ options.
+   • New: Outline headings for declarations, namespaces and sections,
+     i.e.  ‘outline-minor-mode’ folds Lean code now.
+   • New: List motion across bracketed terms, Lean's Unicode brackets
+     included, i.e.  ‘forward-sexp’, ‘down-list’, ‘backward-up-list’ and
+     ‘show-paren-mode’ know about ‘⟨…⟩’, ‘⦃…⦄’ and their kin now.
+   • How much is highlighted is governed by the Emacs-wide
+     ‘treesit-font-lock-level’ option now.  At its default value of 3,
+     more of the syntax is highlighted than before; set it to 2 for a
+     calmer buffer.
+   • Imenu now groups definitions by kind — _Definition_, _Namespace_,
+     _Theorem_ and _Type_ — instead of listing them all in one flat
+     index.
+   • Removed, as tree-sitter replaces them: the variables
+     ‘nael-font-lock-defaults’, ‘nael-imenu-generic-expression’,
+     ‘nael-syntax-definition’ and ‘nael-syntax-definition-pre’, as well
+     as the functions ‘nael-navigation-defun-beginning’,
+     ‘nael-navigation-defun-end’ and ‘nael-navigation-defun-name’.
+   • The syntax table no longer treats ‘«’ and ‘»’ as comment
+     delimiters.  Escaped identifiers like ‘«foo bar»’ are symbols,
+     which is what they are to Lean.
+   • ‘nael-mode’ declares ‘lean-ts-mode’ as one of its parent modes, so
+     configuration that others wrote for that name applies to Nael too.
+
+
+File: nael.info,  Node: Version 082 from 2026-02-22,  Next: Version 080 from 2026-12-16,  Prev: Version 090 from 2026-10-07,  Up: Changelog
+
+5.2 Version 0.8.2 from 2026-02-22
 =================================
 
    • Improved rules for Font-Lock: Highlight identifiers in their
@@ -330,7 +496,7 @@ File: nael.info,  Node: Version 082 from 2026-02-22,  Next: Version 080 from 202
 
 File: nael.info,  Node: Version 080 from 2026-12-16,  Next: Version 070 from 2025-12-15,  Prev: Version 082 from 2026-02-22,  Up: Changelog
 
-5.2 Version 0.8.0 from 2026-12-16
+5.3 Version 0.8.0 from 2026-12-16
 =================================
 
    • Fix bugs related to automatic abbreviation expansion:
@@ -345,7 +511,7 @@ File: nael.info,  Node: Version 080 from 2026-12-16,  Next: Version 070 from 202
 
 File: nael.info,  Node: Version 070 from 2025-12-15,  Next: Version 062 from 2025-11-30,  Prev: Version 080 from 2026-12-16,  Up: Changelog
 
-5.3 Version 0.7.0 from 2025-12-15
+5.4 Version 0.7.0 from 2025-12-15
 =================================
 
    • Remove the ‘nael-markdown’ package.  Move its code into ‘nael’
@@ -358,7 +524,7 @@ File: nael.info,  Node: Version 070 from 2025-12-15,  Next: Version 062 from 202
 
 File: nael.info,  Node: Version 062 from 2025-11-30,  Next: Version 060 from 2025-11-30,  Prev: Version 070 from 2025-12-15,  Up: Changelog
 
-5.4 Version 0.6.2 from 2025-11-30
+5.5 Version 0.6.2 from 2025-11-30
 =================================
 
    • Re-add readme as .texi and .info to repository because Nael might
@@ -367,7 +533,7 @@ File: nael.info,  Node: Version 062 from 2025-11-30,  Next: Version 060 from 202
 
 File: nael.info,  Node: Version 060 from 2025-11-30,  Prev: Version 062 from 2025-11-30,  Up: Changelog
 
-5.5 Version 0.6.0 from 2025-11-30
+5.6 Version 0.6.0 from 2025-11-30
 =================================
 
    • Remove .texi, .info, and -autoloads.el files from repository.
@@ -403,31 +569,36 @@ GPL-3.0.
 <mailto:mekeor@posteo.de>) on Codeberg
 (https://codeberg.org/mekeor/nael).
 
-
 
 Tag Table:
 Node: Top192
-Node: Get Started2369
-Node: Usage2706
-Node: Configuration4449
-Node: Installation5815
-Node: Installation from Melpa6136
-Node: Installation from Sources7172
-Node: Manual Installation7580
-Node: Installation via package-vc8516
-Ref: Installation via package-vc-selected-packages9189
-Ref: Installation via use-package vc10286
-Node: Changelog11104
-Node: Version 082 from 2026-02-2211549
-Node: Version 080 from 2026-12-1611909
-Node: Version 070 from 2025-12-1512554
-Node: Version 062 from 2025-11-3013153
-Node: Version 060 from 2025-11-3013506
-Node: License and Maintenance14604
+Node: Get Started2823
+Node: Usage3419
+Node: Configuration6127
+Node: Grammar6990
+Node: Highlighting8126
+Node: Indentation9177
+Node: Abbreviations9955
+Node: Installation10646
+Node: Installation from Melpa11246
+Node: Installation from Sources12282
+Node: Manual Installation12690
+Node: Installation via package-vc13626
+Ref: Installation via package-vc-selected-packages14299
+Ref: Installation via use-package vc15396
+Node: Changelog16214
+Node: Version 090 from 2026-10-0716721
+Node: Version 082 from 2026-02-2219132
+Node: Version 080 from 2026-12-1619528
+Node: Version 070 from 2025-12-1520173
+Node: Version 062 from 2025-11-3020772
+Node: Version 060 from 2025-11-3021125
+Node: License and Maintenance22223
 
 End Tag Table
 
 
 Local Variables:
 coding: utf-8
+Info-documentlanguage: en
 End:

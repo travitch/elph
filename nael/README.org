@@ -7,21 +7,34 @@
 #+export_file_name: nael.texi
 #+options: toc:nil
 
+WARNING: This repository is a fork of the [upstream Nael](https://codeberg.org/mekeor/nael) to explore tree-sitter based indentation and highlighting for Lean.  Part of the motivation is to be able to use [treesit-fold](https://github.com/emacs-tree-sitter/treesit-fold) for code folding in Lean.  Consider this fork to be low-quality and unsupported.
+
 Nael is a set of packages that extend [[https://www.gnu.org/software/emacs/][GNU Emacs]] for the [[https://lean-lang.org][Lean]] language.  It is a radically refactored fork of [[https://github.com/leanprover-community/lean4-mode][Lean4-Mode]] with focus on simplicity, modularity and integration into Emacs' core.
 
-The ~nael~ package defines the major mode.  It also introduces simple and two-sided abbreviations per [[https://www.gnu.org/software/emacs/manual/html_node/emacs/Abbrevs.html][Abbrev]] and [[https://www.gnu.org/software/emacs/manual/html_node/autotype/][Skeleton]] respectively.  It teaches Emacs' built-in [[https://microsoft.github.io/language-server-protocol/ Language Server Protocol][LSP]] client [[https://www.gnu.org/software/emacs/manual/html_node/eglot/][Eglot]] about [[https://github.com/leanprover/lean4/blob/master/src/Lean/Data/Lsp/Extra.lean][Lean-specific LSP-extensions]] and tells [[https://www.gnu.org/software/emacs/manual/html_node/emacs/Programming-Language-Doc.html][ElDoc]] to display that information, similar to the “[[https://github.com/leanprover/vscode-lean4/blob/master/vscode-lean4/manual/manual.md#infoview][info view]]” in [[https://marketplace.visualstudio.com/items?itemName=leanprover.lean4][vscode-lean]] that many are familiar with.  Similarly, the separate package ~nael-lsp~ may be installed when [[https://github.com/emacs-lsp/lsp-mode][lsp-mode]] is preferred as LSP client.
+The ~nael~ package defines the major mode.  Syntax highlighting, indentation, navigation and Imenu are driven by [[https://www.gnu.org/software/emacs/manual/html_node/elisp/Parsing-Program-Source.html][Emacs' built-in tree-sitter support]], using the [[https://github.com/Julian/tree-sitter-lean][tree-sitter-lean]] grammar, which Nael offers to install for you.  It also introduces simple and two-sided abbreviations per [[https://www.gnu.org/software/emacs/manual/html_node/emacs/Abbrevs.html][Abbrev]] and [[https://www.gnu.org/software/emacs/manual/html_node/autotype/][Skeleton]] respectively.  It teaches Emacs' built-in [[https://microsoft.github.io/language-server-protocol/ Language Server Protocol][LSP]] client [[https://www.gnu.org/software/emacs/manual/html_node/eglot/][Eglot]] about [[https://github.com/leanprover/lean4/blob/master/src/Lean/Data/Lsp/Extra.lean][Lean-specific LSP-extensions]] and displays that information — the tactic state and the expected type at point — in an info view of its own, similar to the “[[https://github.com/leanprover/vscode-lean4/blob/master/vscode-lean4/manual/manual.md#infoview][info view]]” in [[https://marketplace.visualstudio.com/items?itemName=leanprover.lean4][vscode-lean]] that many are familiar with, including pinning a goal while you look elsewhere.  (Alternatively, [[https://www.gnu.org/software/emacs/manual/html_node/emacs/Programming-Language-Doc.html][ElDoc]] can display it.)  Similarly, the separate package ~nael-lsp~ may be installed when [[https://github.com/emacs-lsp/lsp-mode][lsp-mode]] is preferred as LSP client.
 
 * Get Started
 
 To install Nael the easy way, first set up [[https://melpa.org/#/getting-started][Melpa]] as package-archive, then type =M-x package-install RET nael RET=.  For more detailed instructions, consult the /Installation/ chapter below.
+
+When you open a Lean file for the first time, Nael offers to install the Lean tree-sitter grammar, which takes a few seconds.  Answer with =y=.  See the /Grammar/ section below if you prefer to install it yourself, or if the question does not appear.
 
 * Usage
 
 Language Server Protocol (LSP):
 
 - =C-c C-e= (~eglot~) starts Eglot, the LSP client.
-- =C-h .= (~eldoc-doc-buffer~) displays the ElDoc documentation buffer showing tactic state and expected goal at point.
+- =C-h .= (~eldoc-doc-buffer~) displays the ElDoc documentation buffer: hover documentation and signatures at point, and also the tactic state and expected type if the info view is disabled (see below).
 - =C-c C-l= (~lsp~) starts lsp-mode, an alternative LSP client.  The key is only bound if ~nael-lsp~ is (auto)loaded.
+
+Info view (tactic state and expected type):
+
+- The info view turns on by itself once Eglot or lsp-mode manages the buffer.  The window =*nael-info*= follows point: it shows the tactic state where there is one and the expected type where there is none.
+- =C-c C-v= (~nael-infoview-display~) displays the info view, turning it on in the current buffer if necessary.
+- =C-c C-p= (~nael-infoview-pin~) pins the info view at its current location, so that you can move elsewhere — to read a lemma, say — while the goal stays in view.  A pinned view still updates when you edit the buffer.  Press =C-c C-p= again for a new view that follows point.
+- =C-c M-p= (~nael-infoview-pin-copy~) opens an additional pinned view at point, while the existing one keeps following.
+- Inside an info view, =p= pins or unpins, =P= opens a pinned copy, =u= makes a pinned view follow point again, =RET= jumps to the view's location, =g= re-queries the language server and =q= closes the window.
+- Content that no longer describes the location — while Lean is still answering, or where there is no tactic state — stays in place, dimmed, instead of disappearing.
 
 Abbreviations:
 
@@ -35,14 +48,21 @@ Build:
 
 Navigation:
 
-- =M-a= (~forward-sentence~) go to beginning of current sentence/block, or to previous one.
-- =M-e= (~backward-sentence~) go to end of current sentence/block, or to next one.
+- =C-M-a= (~beginning-of-defun~) and =C-M-e= (~end-of-defun~) move to the beginning or end of the surrounding declaration.
+- =C-M-f= (~forward-sexp~), =C-M-d= (~down-list~) and =C-M-u= (~backward-up-list~) move across bracketed terms, Lean's Unicode brackets like =⟨…⟩=, =⦃…⦄= and =⌈…⌉= included.
+- =M-a= (~backward-sentence~) and =M-e= (~forward-sentence~) move to the beginning or end of the current sentence.
 - =M-g i= (~imenu~) jumps to an interactively chosen definition in current buffer.
+- =M-x outline-minor-mode= folds and unfolds declarations, namespaces and sections.
+
+Indentation:
+
+- =TAB= (~indent-for-tab-command~) indents the current line, =C-M-\= (~indent-region~) the active region.
+- Nael indents from the parse tree, not from a set of regular expressions.  Where the grammar cannot make sense of a construct — Lean's ~for~ and ~while~ loops, for example, are not modeled by it — the affected lines are left exactly as you wrote them, since Lean's indentation is significant and a wrong guess would change what your code means.
 
 Comments:
 
 - =M-;= (~comment-dwim~) toggles the active region as comment or, if no region is active, creates a comment at end of line.
-- =M-q= (~prog-fill-reindent-defun~) fills the string- or comment-paragraph at point, or reindents the point-surrounding code.
+- =M-q= (~prog-fill-reindent-defun~) fills the string- or comment-paragraph at point, or reindents the point-surrounding declaration.
 
 * Configuration
 
@@ -61,9 +81,65 @@ To automatically enable features (e.g. abbreviations, Eglot or lsp-mode) when Na
 (add-hook 'nael-mode-hook #'eglot-ensure)
 #+end_src
 
+** Grammar
+
+Nael needs the Lean tree-sitter grammar [[https://github.com/Julian/tree-sitter-lean][tree-sitter-lean]].  The recipe to build it from source is the ~nael-grammar-recipe~ option, which Nael appends to ~treesit-language-source-alist~; an entry for ~lean~ that you have added there yourself takes precedence.  The recipe pins a revision on purpose, because tree-sitter grammars rename and restructure nodes between releases, which would silently leave highlighting and indentation doing nothing.
+
+Nael offers to install the grammar when you first visit a Lean file.  You can also install it yourself at any time with =M-x treesit-install-language-grammar RET lean RET=, and check an existing installation by evaluating =(treesit-ready-p 'lean)=.  Either way, Git and a C compiler need to be available, and the resulting shared library lands in =~/.emacs.d/tree-sitter/=.  The rest of Nael — abbreviations, LSP, compilation — works without the grammar, so a Lean buffer stays usable if the installation fails.
+
+** Highlighting
+
+How much of the syntax is highlighted is governed by the Emacs-wide ~treesit-font-lock-level~ option, which defaults to 3.  Level 1 highlights comments and the names that declarations introduce, level 2 adds keywords, commands like =#eval= and strings, level 3 adds types, built-ins, constants, numbers, escape sequences and string interpolation, and level 4 adds operators, brackets, delimiters, function calls, field accesses and variable references.  Changing the option takes effect in existing buffers:
+
+#+begin_src emacs-lisp
+(setopt treesit-font-lock-level 4)
+#+end_src
+
+To highlight only some of what a level offers, remove features from ~nael-font-lock-feature-list~ before Nael is loaded, or call ~treesit-font-lock-recompute-features~ in a buffer-local hook.  Note that the Lean language server supplies semantic highlighting of its own when Eglot or lsp-mode is attached, which takes precedence over Nael's queries.
+
+** Indentation
+
+~nael-indent-offset~, 2 by default, is the width of one indentation step.
+
+~nael-indent-signature-offset~, 4 by default, is the width used for the continuation of a wrapped declaration signature.  Lean's style guide indents such a continuation twice as far as the declaration's body, so that the two can be told apart:
+
+#+begin_src lean
+theorem foo (n : Nat) :
+    0 < n + 1 := by
+  omega
+#+end_src
+
+Set it to the value of ~nael-indent-offset~ to indent both alike, as some projects prefer.
+
+Both options are marked safe for file- and directory-local variables, so a project can carry its own convention in its =.dir-locals.el=.
+
+** Info view
+
+~nael-prepare-infoview~, =t= by default, turns ~nael-infoview-mode~ on whenever Eglot or lsp-mode starts managing a Nael buffer, and off when it stops.  While the mode is on, ElDoc no longer shows the tactic state and expected type; it keeps showing everything else.  Set the option to =nil= to have ElDoc show goals as in previous versions; =C-c C-v= then still turns on the info view for one buffer.
+
+~nael-infoview-display-buffer-action~ decides where the following view appears: by default in a side window on the right whose width is fixed, so that the window does not change size as goals grow and shrink.  ~nael-infoview-pinned-display-buffer-action~ does the same for pinned views, each of which gets a window of its own.  For example, to show the following view below the code instead:
+
+#+begin_src emacs-lisp
+(setopt nael-infoview-display-buffer-action
+        '((display-buffer-reuse-window display-buffer-in-side-window)
+          (side . bottom) (slot . 0) (window-height . 0.3)))
+#+end_src
+
+A window above or below others is resized per ~nael-infoview-window-resize~: by default it grows to fit, up to ~nael-infoview-window-max-height~, but never shrinks while you move.
+
+~nael-infoview-lean-term-goal~ chooses when the expected type is shown: only where there is no tactic state (the default; elsewhere it mostly repeats the tactic state's target), or =always=.
+
+~nael-infoview-dim-delay~, 0.3 seconds by default, is how long a section may wait for the language server before it is dimmed as outdated.
+
+The info view is not specific to Lean: each section comes from a /source/ registered with ~nael-infoview-define-source~, and ~nael-infoview-sources-alist~ maps major modes to the sources they show.
+
+** Abbreviations
+
 Nael's Abbrev tables use the =:regexp= property which is [[https://github.com/minad/cape/discussions/158#discussioncomment-14687758][incompatible]] with [[https://github.com/company-mode/company-mode][Company]]'s ~company-abbrev~ and [[https://github.com/minad/cape][Cape]]'s ~cape-abbrev~.  Instead, Nael supports completion-at-point natively via ~nael-abbrev-capf~.  This CAPF is buffer-locally added to ~completion-at-point-functions~ whenever Abbrev mode is enabled inside Nael.  To ditch this feature, set the ~nael-abbrev-capf~ variable to =nil=.
 
 * Installation
+
+Nael requires Emacs version 30.1 or newer, built with tree-sitter support, which is the default since Emacs 29.  Evaluate =(treesit-available-p)= to make sure.  Nael also needs the Lean tree-sitter grammar; see the /Grammar/ section of the /Configuration/ chapter above.
 
 Nael's LSP-based features (via Eglot or lsp-mode), require Lean version 4 to be [[https://lean-lang.org/install/manual/][installed]].
 
@@ -157,6 +233,26 @@ Since version 30 from 2025, Emacs' popular ~use-package~ macro supports a =:vc= 
 #+end_src
 
 * Changelog
+
+** Unreleased
+
+- New: An info view for the tactic state and the expected type at point, replacing ElDoc for this purpose; see the /Info view/ sections of the /Usage/ and /Configuration/ chapters.  It updates about 0.1 seconds after point comes to rest instead of ElDoc's 0.5 seconds, never displays a goal for a position point has already left, keeps its size, and can be pinned to a location with =C-c C-p=.  Set ~nael-prepare-infoview~ to =nil= to keep using ElDoc.
+- New key bindings in ~nael-mode-map~: =C-c C-p= (~nael-infoview-pin~), =C-c M-p= (~nael-infoview-pin-copy~) and =C-c C-v= (~nael-infoview-display~).
+- Requests for the tactic state and the expected type that ElDoc issues are now cancelled when superseded, and their answers are dropped when point has moved on.
+- Fixed: After ~eglot-shutdown~, moving point in a Nael buffer no longer reports “No current JSON-RPC connection”.
+
+** Version 0.9.0 from 2026-10-07
+
+- Nael is now a tree-sitter based major mode.  Highlighting, indentation, Imenu, declaration navigation and Outline headings are all derived from the parse tree of the [[https://github.com/Julian/tree-sitter-lean][tree-sitter-lean]] grammar instead of from regular expressions.  Nael offers to install that grammar; see ~nael-grammar-recipe~ and the /Grammar/ section of the /Configuration/ chapter.
+- Nael now requires Emacs version 30.1 (instead of 29.1).
+- New: Indentation.  Previous versions had no indentation rules of their own, so =TAB= fell back to ~indent-relative~, which merely copies the indentation of the line above.  See the new ~nael-indent-offset~ and ~nael-indent-signature-offset~ options.
+- New: Outline headings for declarations, namespaces and sections, i.e. ~outline-minor-mode~ folds Lean code now.
+- New: List motion across bracketed terms, Lean's Unicode brackets included, i.e. ~forward-sexp~, ~down-list~, ~backward-up-list~ and ~show-paren-mode~ know about =⟨…⟩=, =⦃…⦄= and their kin now.
+- How much is highlighted is governed by the Emacs-wide ~treesit-font-lock-level~ option now.  At its default value of 3, more of the syntax is highlighted than before; set it to 2 for a calmer buffer.
+- Imenu now groups definitions by kind — /Definition/, /Namespace/, /Theorem/ and /Type/ — instead of listing them all in one flat index.
+- Removed, as tree-sitter replaces them: the variables ~nael-font-lock-defaults~, ~nael-imenu-generic-expression~, ~nael-syntax-definition~ and ~nael-syntax-definition-pre~, as well as the functions ~nael-navigation-defun-beginning~, ~nael-navigation-defun-end~ and ~nael-navigation-defun-name~.
+- The syntax table no longer treats =«= and =»= as comment delimiters.  Escaped identifiers like =«foo bar»= are symbols, which is what they are to Lean.
+- ~nael-mode~ declares ~lean-ts-mode~ as one of its parent modes, so configuration that others wrote for that name applies to Nael too.
 
 ** Version 0.8.2 from 2026-02-22
 

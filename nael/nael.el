@@ -71,6 +71,10 @@
                   (_))
 (declare-function nael-eglot-configure-when-managed "nael-eglot" ())
 (declare-function nael-lsp-configure-when-managed "nael-lsp" ())
+(declare-function nael-infoview-display "nael-infoview" ())
+(declare-function nael-infoview-pin "nael-infoview" ())
+(declare-function nael-infoview-pin-copy "nael-infoview" ())
+(declare-function nael-infoview-lean-when-managed "nael-infoview-lean" ())
 
 ;; `treesit-ensure-installed' and `treesit-outline-predicate' were
 ;; introduced in Emacs 31.  Both are used guardedly.
@@ -1090,6 +1094,24 @@ least evaluated an autoload statement for
     (add-hook 'lsp-managed-mode-hook
               #'nael-lsp-configure-when-managed nil 'local)))
 
+(defcustom nael-prepare-infoview t
+  "Whether `nael-infoview-mode' should be prepared for `nael-mode'.
+
+If non-nil, the info view shows the proof state instead of ElDoc: it
+is turned on whenever Eglot or `lsp-mode' starts managing the buffer,
+and off when it stops.  ElDoc keeps showing everything else."
+  :type 'boolean
+  :group 'nael)
+
+(defun nael-prepare-infoview ()
+  "Prepare `nael-infoview-mode' for `nael-mode'."
+  (interactive)
+  (when nael-prepare-infoview
+    (add-hook 'eglot-managed-mode-hook
+              #'nael-infoview-lean-when-managed nil 'local)
+    (add-hook 'lsp-managed-mode-hook
+              #'nael-infoview-lean-when-managed nil 'local)))
+
 ;; Let's use the same interface (a configure-function, a
 ;; prepare-option and -function) for Flymake too because we don't load
 ;; or invoke it in `nael-mode' itself.
@@ -1116,7 +1138,8 @@ least evaluated an autoload statement for
 
 (defcustom nael-mode-hook nil
   "Hook run when entering `nael-mode'."
-  :options '(abbrev-mode eglot-ensure imenu-add-menubar-index lsp)
+  :options '(abbrev-mode eglot-ensure imenu-add-menubar-index lsp
+             nael-infoview-mode)
   :type 'hook
   :group 'nael)
 
@@ -1125,7 +1148,10 @@ least evaluated an autoload statement for
   "C-c C-a" #'abbrev-mode
   "C-c C-c" #'project-compile
   "C-c C-e" #'eglot
-  "C-c C-k" #'nael-abbrev-help)
+  "C-c C-k" #'nael-abbrev-help
+  "C-c C-p" #'nael-infoview-pin
+  "C-c M-p" #'nael-infoview-pin-copy
+  "C-c C-v" #'nael-infoview-display)
 
 ;;;###autoload
 (define-derived-mode nael-mode prog-mode "Nael"
@@ -1137,6 +1163,7 @@ least evaluated an autoload statement for
   (nael-prepare-abbrev)
   (nael-prepare-eglot)
   (nael-prepare-lsp)
+  (nael-prepare-infoview)
   ;; Paragraphs and filling:
   (setq-local paragraph-start
               "[[:blank:]]*$")

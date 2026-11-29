@@ -85,19 +85,47 @@ Extra.html#Lean.Lsp.PlainGoal"
    :error-handler #'ignore
    :mode 'tick))
 
+(defun nael-lsp-infoview-request (method done)
+  "Request Lean's METHOD, a keyword, at point for `nael-infoview'.
+
+Call DONE with `ok' and the result or `error' and the error.  Return a
+function that cancels the request."
+  (let ((token (make-symbol "nael-infoview")))
+    (lsp-request-async
+     (substring (symbol-name method) 1)
+     (lsp--text-document-position-params)
+     (lambda (result) (funcall done 'ok result))
+     :error-handler (lambda (error) (funcall done 'error error))
+     :cancel-token token
+     :mode 'detached)
+    (lambda () (lsp-cancel-request-by-token token))))
+
+(defvar nael-infoview-mode)
+
 ;;;###autoload
 (defun nael-lsp-configure-when-managed ()
   "Buffer-locally set up ElDoc and lsp-mode for Nael.
 
 Use ElDoc documentation strategy `compose' and add ElDoc documentation
-functions for proof goal."
+functions for proof goal, unless `nael-infoview-mode' shows it
+instead.
+
+`lsp-managed-mode-hook' also runs when lsp-mode stops managing the
+buffer; then remove the functions, which would fail without a server."
   (interactive)
-  (setq-local eldoc-documentation-strategy
-              #'eldoc-documentation-compose)
-  (add-hook 'eldoc-documentation-functions
-            #'nael-lsp-eldoc-goal -90 'local)
-  (add-hook 'eldoc-documentation-functions
-            #'nael-lsp-eldoc-term-goal -80 'local))
+  (if (or (not (bound-and-true-p lsp-managed-mode))
+          (bound-and-true-p nael-infoview-mode))
+      (progn
+        (remove-hook 'eldoc-documentation-functions
+                     #'nael-lsp-eldoc-goal 'local)
+        (remove-hook 'eldoc-documentation-functions
+                     #'nael-lsp-eldoc-term-goal 'local))
+    (setq-local eldoc-documentation-strategy
+                #'eldoc-documentation-compose)
+    (add-hook 'eldoc-documentation-functions
+              #'nael-lsp-eldoc-goal -90 'local)
+    (add-hook 'eldoc-documentation-functions
+              #'nael-lsp-eldoc-term-goal -80 'local)))
 
 (provide 'nael-lsp)
 

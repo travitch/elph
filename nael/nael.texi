@@ -23,9 +23,9 @@
 @node Top
 @top Nael — An Emacs major mode for Lean
 
-Nael is a set of packages that extend @uref{https://www.gnu.org/software/emacs/, GNU Emacs} for the @uref{https://lean-lang.org, Lean} language.  It is a radically refactored fork of @uref{https://github.com/leanprover-community/lean4-mode, Lean4-Mode} with focus on simplicity, modularity and integration into Emacs' core.
+Nael is a set of packages that extend @uref{https://www.gnu.org/software/emacs/, GNU Emacs} for the @uref{https://lean-lang.org, Lean} language.  It is a radically refactored fork of @uref{https://github.com/leanprover-community/lean4-mode, Lean4-Mode} with focus on simplicity@comma{} modularity and integration into Emacs' core.
 
-The @code{nael} package defines the major mode.  It also introduces simple and two-sided abbreviations per @uref{https://www.gnu.org/software/emacs/manual/html_node/emacs/Abbrevs.html, Abbrev} and @uref{https://www.gnu.org/software/emacs/manual/html_node/autotype/, Skeleton} respectively.  It teaches Emacs' built-in @uref{https://microsoft.github.io/language-server-protocol/ Language Server Protocol, LSP} client @uref{https://www.gnu.org/software/emacs/manual/html_node/eglot/, Eglot} about @uref{https://github.com/leanprover/lean4/blob/master/src/Lean/Data/Lsp/Extra.lean, Lean-specific LSP-extensions} and tells @uref{https://www.gnu.org/software/emacs/manual/html_node/emacs/Programming-Language-Doc.html, ElDoc} to display that information, similar to the “@uref{https://github.com/leanprover/vscode-lean4/blob/master/vscode-lean4/manual/manual.md#infoview, info view}” in @uref{https://marketplace.visualstudio.com/items?itemName=leanprover.lean4, vscode-lean} that many are familiar with.  Similarly, the separate package @code{nael-lsp} may be installed when @uref{https://github.com/emacs-lsp/lsp-mode, lsp-mode} is preferred as LSP client.
+The @code{nael} package defines the major mode.  Syntax highlighting@comma{} indentation@comma{} navigation and Imenu are driven by @uref{https://www.gnu.org/software/emacs/manual/html_node/elisp/Parsing-Program-Source.html, Emacs' built-in tree-sitter support}@comma{} using the @uref{https://github.com/Julian/tree-sitter-lean, tree-sitter-lean} grammar@comma{} which Nael offers to install for you.  It also introduces simple and two-sided abbreviations per @uref{https://www.gnu.org/software/emacs/manual/html_node/emacs/Abbrevs.html, Abbrev} and @uref{https://www.gnu.org/software/emacs/manual/html_node/autotype/, Skeleton} respectively.  It teaches Emacs' built-in @uref{https://microsoft.github.io/language-server-protocol/ Language Server Protocol, LSP} client @uref{https://www.gnu.org/software/emacs/manual/html_node/eglot/, Eglot} about @uref{https://github.com/leanprover/lean4/blob/master/src/Lean/Data/Lsp/Extra.lean, Lean-specific LSP-extensions} and tells @uref{https://www.gnu.org/software/emacs/manual/html_node/emacs/Programming-Language-Doc.html, ElDoc} to display that information@comma{} similar to the “@uref{https://github.com/leanprover/vscode-lean4/blob/master/vscode-lean4/manual/manual.md#infoview, info view}” in @uref{https://marketplace.visualstudio.com/items?itemName=leanprover.lean4, vscode-lean} that many are familiar with.  Similarly@comma{} the separate package @code{nael-lsp} may be installed when @uref{https://github.com/emacs-lsp/lsp-mode, lsp-mode} is preferred as LSP client.
 
 @end ifnottex
 
@@ -40,6 +40,13 @@ The @code{nael} package defines the major mode.  It also introduces simple and t
 @detailmenu
 --- The Detailed Node Listing ---
 
+Configuration
+
+* Grammar::
+* Highlighting::
+* Indentation::
+* Abbreviations::
+
 Installation
 
 * Installation from Melpa::
@@ -52,6 +59,7 @@ Installation from Sources
 
 Changelog
 
+* Version 0.9.0 from 2026-10-07: Version 090 from 2026-10-07. 
 * Version 0.8.2 from 2026-02-22: Version 082 from 2026-02-22. 
 * Version 0.8.0 from 2026-12-16: Version 080 from 2026-12-16. 
 * Version 0.7.0 from 2025-12-15: Version 070 from 2025-12-15. 
@@ -64,7 +72,9 @@ Changelog
 @node Get Started
 @chapter Get Started
 
-To install Nael the easy way, first set up @uref{https://melpa.org/#/getting-started, Melpa} as package-archive, then type @samp{M-x package-install RET nael RET}.  For more detailed instructions, consult the @emph{Installation} chapter below.
+To install Nael the easy way@comma{} first set up @uref{https://melpa.org/#/getting-started, Melpa} as package-archive@comma{} then type @samp{M-x package-install RET nael RET}.  For more detailed instructions@comma{} consult the @emph{Installation} chapter below.
+
+When you open a Lean file for the first time@comma{} Nael offers to install the Lean tree-sitter grammar@comma{} which takes a few seconds.  Answer with @samp{y}.  See the @emph{Grammar} section below if you prefer to install it yourself@comma{} or if the question does not appear.
 
 @node Usage
 @chapter Usage
@@ -73,11 +83,11 @@ Language Server Protocol (LSP):
 
 @itemize
 @item
-@samp{C-c C-e} (@code{eglot}) starts Eglot, the LSP client.
+@samp{C-c C-e} (@code{eglot}) starts Eglot@comma{} the LSP client.
 @item
 @samp{C-h .} (@code{eldoc-doc-buffer}) displays the ElDoc documentation buffer showing tactic state and expected goal at point.
 @item
-@samp{C-c C-l} (@code{lsp}) starts lsp-mode, an alternative LSP client.  The key is only bound if @code{nael-lsp} is (auto)loaded.
+@samp{C-c C-l} (@code{lsp}) starts lsp-mode@comma{} an alternative LSP client.  The key is only bound if @code{nael-lsp} is (auto)loaded.
 @end itemize
 
 Abbreviations:
@@ -86,9 +96,9 @@ Abbreviations:
 @item
 @samp{C-c C-a} (@code{abbrev-mode}) enables abbreviations.
 @item
-@samp{C-c C-k} (@code{nael-abbrev-help}) echoes abbreviations that expand to the character at point, or, if active, to the selected region.
+@samp{C-c C-k} (@code{nael-abbrev-help}) echoes abbreviations that expand to the character at point@comma{} or@comma{} if active@comma{} to the selected region.
 @item
-@samp{C-x '} (@code{expand-abbrev}) expands the abbreviation before point without any inserting any character.  (Usually, you'd insert a space or newline to expand.)
+@samp{C-x '} (@code{expand-abbrev}) expands the abbreviation before point without any inserting any character.  (Usually@comma{} you'd insert a space or newline to expand.)
 @end itemize
 
 Build:
@@ -102,46 +112,106 @@ Navigation:
 
 @itemize
 @item
-@samp{M-a} (@code{forward-sentence}) go to beginning of current sentence/block, or to previous one.
+@samp{C-M-a} (@code{beginning-of-defun}) and @samp{C-M-e} (@code{end-of-defun}) move to the beginning or end of the surrounding declaration.
 @item
-@samp{M-e} (@code{backward-sentence}) go to end of current sentence/block, or to next one.
+@samp{C-M-f} (@code{forward-sexp})@comma{} @samp{C-M-d} (@code{down-list}) and @samp{C-M-u} (@code{backward-up-list}) move across bracketed terms@comma{} Lean's Unicode brackets like @samp{⟨…⟩}@comma{} @samp{⦃…⦄} and @samp{⌈…⌉} included.
+@item
+@samp{M-a} (@code{backward-sentence}) and @samp{M-e} (@code{forward-sentence}) move to the beginning or end of the current sentence.
 @item
 @samp{M-g i} (@code{imenu}) jumps to an interactively chosen definition in current buffer.
+@item
+@samp{M-x outline-minor-mode} folds and unfolds declarations@comma{} namespaces and sections.
+@end itemize
+
+Indentation:
+
+@itemize
+@item
+@samp{TAB} (@code{indent-for-tab-command}) indents the current line@comma{} @samp{C-M-\} (@code{indent-region}) the active region.
+@item
+Nael indents from the parse tree@comma{} not from a set of regular expressions.  Where the grammar cannot make sense of a construct — Lean's @code{for} and @code{while} loops@comma{} for example@comma{} are not modeled by it — the affected lines are left exactly as you wrote them@comma{} since Lean's indentation is significant and a wrong guess would change what your code means.
 @end itemize
 
 Comments:
 
 @itemize
 @item
-@samp{M-;} (@code{comment-dwim}) toggles the active region as comment or, if no region is active, creates a comment at end of line.
+@samp{M-;} (@code{comment-dwim}) toggles the active region as comment or@comma{} if no region is active@comma{} creates a comment at end of line.
 @item
-@samp{M-q} (@code{prog-fill-reindent-defun}) fills the string- or comment-paragraph at point, or reindents the point-surrounding code.
+@samp{M-q} (@code{prog-fill-reindent-defun}) fills the string- or comment-paragraph at point@comma{} or reindents the point-surrounding declaration.
 @end itemize
 
 @node Configuration
 @chapter Configuration
 
-To view the complete list of Nael's user option variables from within Emacs, customize the group @code{nael} (and its child-groups) with @samp{M-x customize-group RET nael RET}.  This chapter highlights and elaborates on some of them.
+To view the complete list of Nael's user option variables from within Emacs@comma{} customize the group @code{nael} (and its child-groups) with @samp{M-x customize-group RET nael RET}.  This chapter highlights and elaborates on some of them.
 
-As an exception, Emacs customization groups cannot include keymaps.  You can bind custom keys in @code{nael-mode-map} like this:
+As an exception@comma{} Emacs customization groups cannot include keymaps.  You can bind custom keys in @code{nael-mode-map} like this:
 
 @lisp
 (keymap-set nael-mode-map "C-c ." #'highlight-symbol-at-point)
 @end lisp
 
-To automatically enable features (e.g. abbreviations, Eglot or lsp-mode) when Nael is started, customize @code{nael-mode-hook} as follows:
+To automatically enable features (e.g. abbreviations@comma{} Eglot or lsp-mode) when Nael is started@comma{} customize @code{nael-mode-hook} as follows:
 
 @lisp
 (add-hook 'nael-mode-hook #'abbrev-mode)
 (add-hook 'nael-mode-hook #'eglot-ensure)
 @end lisp
 
-Nael's Abbrev tables use the @samp{:regexp} property which is @uref{https://github.com/minad/cape/discussions/158#discussioncomment-14687758, incompatible} with @uref{https://github.com/company-mode/company-mode, Company}'s @code{company-abbrev} and @uref{https://github.com/minad/cape, Cape}'s @code{cape-abbrev}.  Instead, Nael supports completion-at-point natively via @code{nael-abbrev-capf}.  This CAPF is buffer-locally added to @code{completion-at-point-functions} whenever Abbrev mode is enabled inside Nael.  To ditch this feature, set the @code{nael-abbrev-capf} variable to @samp{nil}.
+@menu
+* Grammar::
+* Highlighting::
+* Indentation::
+* Abbreviations::
+@end menu
+
+@node Grammar
+@section Grammar
+
+Nael needs the Lean tree-sitter grammar @uref{https://github.com/Julian/tree-sitter-lean, tree-sitter-lean}.  The recipe to build it from source is the @code{nael-grammar-recipe} option@comma{} which Nael appends to @code{treesit-language-source-alist}; an entry for @code{lean} that you have added there yourself takes precedence.  The recipe pins a revision on purpose@comma{} because tree-sitter grammars rename and restructure nodes between releases@comma{} which would silently leave highlighting and indentation doing nothing.
+
+Nael offers to install the grammar when you first visit a Lean file.  You can also install it yourself at any time with @samp{M-x treesit-install-language-grammar RET lean RET}@comma{} and check an existing installation by evaluating @samp{(treesit-ready-p 'lean)}.  Either way@comma{} Git and a C compiler need to be available@comma{} and the resulting shared library lands in @samp{~/.emacs.d/tree-sitter/}.  The rest of Nael — abbreviations@comma{} LSP@comma{} compilation — works without the grammar@comma{} so a Lean buffer stays usable if the installation fails.
+
+@node Highlighting
+@section Highlighting
+
+How much of the syntax is highlighted is governed by the Emacs-wide @code{treesit-font-lock-level} option@comma{} which defaults to 3.  Level 1 highlights comments and the names that declarations introduce@comma{} level 2 adds keywords@comma{} commands like @samp{#eval} and strings@comma{} level 3 adds types@comma{} built-ins@comma{} constants@comma{} numbers@comma{} escape sequences and string interpolation@comma{} and level 4 adds operators@comma{} brackets@comma{} delimiters@comma{} function calls@comma{} field accesses and variable references.  Changing the option takes effect in existing buffers:
+
+@lisp
+(setopt treesit-font-lock-level 4)
+@end lisp
+
+To highlight only some of what a level offers@comma{} remove features from @code{nael-font-lock-feature-list} before Nael is loaded@comma{} or call @code{treesit-font-lock-recompute-features} in a buffer-local hook.  Note that the Lean language server supplies semantic highlighting of its own when Eglot or lsp-mode is attached@comma{} which takes precedence over Nael's queries.
+
+@node Indentation
+@section Indentation
+
+@code{nael-indent-offset}@comma{} 2 by default@comma{} is the width of one indentation step.
+
+@code{nael-indent-signature-offset}@comma{} 4 by default@comma{} is the width used for the continuation of a wrapped declaration signature.  Lean's style guide indents such a continuation twice as far as the declaration's body@comma{} so that the two can be told apart:
+
+@example
+theorem foo (n : Nat) :
+    0 < n + 1 := by
+  omega
+@end example
+
+Set it to the value of @code{nael-indent-offset} to indent both alike@comma{} as some projects prefer.
+
+Both options are marked safe for file- and directory-local variables@comma{} so a project can carry its own convention in its @samp{.dir-locals.el}.
+
+@node Abbreviations
+@section Abbreviations
+
+Nael's Abbrev tables use the @samp{:regexp} property which is @uref{https://github.com/minad/cape/discussions/158#discussioncomment-14687758, incompatible} with @uref{https://github.com/company-mode/company-mode, Company}'s @code{company-abbrev} and @uref{https://github.com/minad/cape, Cape}'s @code{cape-abbrev}.  Instead@comma{} Nael supports completion-at-point natively via @code{nael-abbrev-capf}.  This CAPF is buffer-locally added to @code{completion-at-point-functions} whenever Abbrev mode is enabled inside Nael.  To ditch this feature@comma{} set the @code{nael-abbrev-capf} variable to @samp{nil}.
 
 @node Installation
 @chapter Installation
 
-Nael's LSP-based features (via Eglot or lsp-mode), require Lean version 4 to be @uref{https://lean-lang.org/install/manual/, installed}.
+Nael requires Emacs version 30.1 or newer@comma{} built with tree-sitter support@comma{} which is the default since Emacs 29.  Evaluate @samp{(treesit-available-p)} to make sure.  Nael also needs the Lean tree-sitter grammar; see the @emph{Grammar} section of the @emph{Configuration} chapter above.
+
+Nael's LSP-based features (via Eglot or lsp-mode)@comma{} require Lean version 4 to be @uref{https://lean-lang.org/install/manual/, installed}.
 
 @menu
 * Installation from Melpa::
@@ -151,7 +221,7 @@ Nael's LSP-based features (via Eglot or lsp-mode), require Lean version 4 to be 
 @node Installation from Melpa
 @section Installation from Melpa
 
-@code{nael} and @code{nael-lsp} packages are available on @uref{https://melpa.org/#/nael, Melpa} (and @uref{https://stable.melpa.org/#/nael, Melpa-Stable}).  To install, first add the package-archive by adding this code to your Emacs initialization file and evaluating it interactively.
+@code{nael} and @code{nael-lsp} packages are available on @uref{https://melpa.org/#/nael, Melpa} (and @uref{https://stable.melpa.org/#/nael, Melpa-Stable}).  To install@comma{} first add the package-archive by adding this code to your Emacs initialization file and evaluating it interactively.
 
 @lisp
 (require 'package)
@@ -159,12 +229,12 @@ Nael's LSP-based features (via Eglot or lsp-mode), require Lean version 4 to be 
 (package-initialize)
 @end lisp
 
-Then type @samp{M-x package-refresh-contents RET}.  Finally, choose one of the following approaches:  ⦿ To install interactively, type @samp{M-x package-install RET nael RET}.  ⦿ To install via package selection, add @samp{(setopt package-selected-packages '(nael))} to your init file, evaluate it, and type @samp{M-x package-install-selected-packages RET}.  ⦿ To install via Use-Package, add @samp{(use-package nael :ensure t)} to your init file and evaluate it.
+Then type @samp{M-x package-refresh-contents RET}.  Finally@comma{} choose one of the following approaches:  ⦿ To install interactively@comma{} type @samp{M-x package-install RET nael RET}.  ⦿ To install via package selection@comma{} add @samp{(setopt package-selected-packages '(nael))} to your init file@comma{} evaluate it@comma{} and type @samp{M-x package-install-selected-packages RET}.  ⦿ To install via Use-Package@comma{} add @samp{(use-package nael :ensure t)} to your init file and evaluate it.
 
 @node Installation from Sources
 @section Installation from Sources
 
-When installing @code{nael-lsp} from sources, lsp-mode might not be pulled in and installed as dependency automatically, i.e. you might need to install it manually beforehand.
+When installing @code{nael-lsp} from sources@comma{} lsp-mode might not be pulled in and installed as dependency automatically@comma{} i.e. you might need to install it manually beforehand.
 
 @menu
 * Manual Installation::
@@ -174,7 +244,7 @@ When installing @code{nael-lsp} from sources, lsp-mode might not be pulled in an
 @node Manual Installation
 @subsection Manual Installation
 
-First clone the Git repository, then, in your Emacs initialization file, add Nael to @code{load-path} and load it.  For lazy loading the autoloads-file needs to be build beforehand.
+First clone the Git repository@comma{} then@comma{} in your Emacs initialization file@comma{} add Nael to @code{load-path} and load it.  For lazy loading the autoloads-file needs to be build beforehand.
 
 @lisp
 ;; git clone https://codeberg.org/mekeor/nael.git ~/path/to/nael
@@ -182,16 +252,16 @@ First clone the Git repository, then, in your Emacs initialization file, add Nae
 (add-to-list 'load-path "~/path/to/nael/nael")
 ;; (add-to-list 'load-path "~/path/to/nael/nael-lsp")
 
-;; Option 1, eager loading:
+;; Option 1@comma{} eager loading:
 (require 'nael)
 ;; (require 'nael-lsp)
 
-;; Option 2, lazy loading:
+;; Option 2@comma{} lazy loading:
 ;; cd ~/path/to/nael && ./build.el autoloads
 ;; (require 'nael-autoloads)
 ;; (require 'nael-lsp-autoloads)
 
-;; Optionally, make readme available as info manual:
+;; Optionally@comma{} make readme available as info manual:
 (require 'info)
 (info-initialize)
 (add-to-list 'Info-directory-list "~/path/to/nael/nael")
@@ -200,14 +270,14 @@ First clone the Git repository, then, in your Emacs initialization file, add Nae
 @node Installation via @code{package-vc}
 @subsection Installation via @code{package-vc}
 
-Since version 29 from 2023, Emacs ships with @code{package-vc} which enables the built-in package manager @code{package} to install from version-controlled source repositories.  Keep in mind to regularly upgrade such packages with the command @code{package-vc-upgrade} or @code{package-vc-upgrade-all}.  (And please ignore the warnings that arise when @code{package-vc} attempts to byte-compile all Elisp source files in the repository instead of just the package-specific ones.)
+Since version 29 from 2023@comma{} Emacs ships with @code{package-vc} which enables the built-in package manager @code{package} to install from version-controlled source repositories.  Keep in mind to regularly upgrade such packages with the command @code{package-vc-upgrade} or @code{package-vc-upgrade-all}.  (And please ignore the warnings that arise when @code{package-vc} attempts to byte-compile all Elisp source files in the repository instead of just the package-specific ones.)
 
 @enumerate
 @item
 @anchor{Installation via @code{package-vc-selected-packages}}Installation via @code{package-vc-selected-packages}
 
 
-In your Emacs session, select packages per @code{package-vc-selected-packages} variable and install them with @samp{M-x package-vc-install-selected-packages RET}.  Persist the package selection in your Emacs initialization file too.  @code{package-vc} will generate the autoloads-file automatically.  To lazy-load Nael, load the autoloads-file.
+In your Emacs session@comma{} select packages per @code{package-vc-selected-packages} variable and install them with @samp{M-x package-vc-install-selected-packages RET}.  Persist the package selection in your Emacs initialization file too.  @code{package-vc} will generate the autoloads-file automatically.  To lazy-load Nael@comma{} load the autoloads-file.
 
 @lisp
 (require 'package-vc)
@@ -224,11 +294,11 @@ In your Emacs session, select packages per @code{package-vc-selected-packages} v
 
 (package-initialize)
 
-;; Option 1, lazy loading:
+;; Option 1@comma{} lazy loading:
 (require 'nael-autoloads)
 ;; (require 'nael-lsp-autoloads)
 
-;; Option 2, eager loading:
+;; Option 2@comma{} eager loading:
 ;; (require 'nael)
 ;; (require 'nael-lsp)
 @end lisp
@@ -237,7 +307,7 @@ In your Emacs session, select packages per @code{package-vc-selected-packages} v
 @anchor{Installation via @code{use-package} @samp{vc}}Installation via @code{use-package} @samp{:vc}
 
 
-Since version 30 from 2025, Emacs' popular @code{use-package} macro supports a @samp{:vc} keyword as interface to @code{package-vc}.  (Because each package has autoload-cookies on relevant expressions, and because @code{use-package} will load the autoloads-file that is generated at installation, you don't need to specify load-triggers like @samp{:mode}.  I.e. lazy-loading should work out of the box.)
+Since version 30 from 2025@comma{} Emacs' popular @code{use-package} macro supports a @samp{:vc} keyword as interface to @code{package-vc}.  (Because each package has autoload-cookies on relevant expressions@comma{} and because @code{use-package} will load the autoloads-file that is generated at installation@comma{} you don't need to specify load-triggers like @samp{:mode}.  I.e. lazy-loading should work out of the box.)
 
 @lisp
 (use-package nael
@@ -256,6 +326,7 @@ Since version 30 from 2025, Emacs' popular @code{use-package} macro supports a @
 @chapter Changelog
 
 @menu
+* Version 0.9.0 from 2026-10-07: Version 090 from 2026-10-07. 
 * Version 0.8.2 from 2026-02-22: Version 082 from 2026-02-22. 
 * Version 0.8.0 from 2026-12-16: Version 080 from 2026-12-16. 
 * Version 0.7.0 from 2025-12-15: Version 070 from 2025-12-15. 
@@ -263,12 +334,38 @@ Since version 30 from 2025, Emacs' popular @code{use-package} macro supports a @
 * Version 0.6.0 from 2025-11-30: Version 060 from 2025-11-30. 
 @end menu
 
+@node Version 090 from 2026-10-07
+@section Version 0.9.0 from 2026-10-07
+
+@itemize
+@item
+Nael is now a tree-sitter based major mode.  Highlighting@comma{} indentation@comma{} Imenu@comma{} declaration navigation and Outline headings are all derived from the parse tree of the @uref{https://github.com/Julian/tree-sitter-lean, tree-sitter-lean} grammar instead of from regular expressions.  Nael offers to install that grammar; see @code{nael-grammar-recipe} and the @emph{Grammar} section of the @emph{Configuration} chapter.
+@item
+Nael now requires Emacs version 30.1 (instead of 29.1).
+@item
+New: Indentation.  Previous versions had no indentation rules of their own@comma{} so @samp{TAB} fell back to @code{indent-relative}@comma{} which merely copies the indentation of the line above.  See the new @code{nael-indent-offset} and @code{nael-indent-signature-offset} options.
+@item
+New: Outline headings for declarations@comma{} namespaces and sections@comma{} i.e. @code{outline-minor-mode} folds Lean code now.
+@item
+New: List motion across bracketed terms@comma{} Lean's Unicode brackets included@comma{} i.e. @code{forward-sexp}@comma{} @code{down-list}@comma{} @code{backward-up-list} and @code{show-paren-mode} know about @samp{⟨…⟩}@comma{} @samp{⦃…⦄} and their kin now.
+@item
+How much is highlighted is governed by the Emacs-wide @code{treesit-font-lock-level} option now.  At its default value of 3@comma{} more of the syntax is highlighted than before; set it to 2 for a calmer buffer.
+@item
+Imenu now groups definitions by kind — @emph{Definition}@comma{} @emph{Namespace}@comma{} @emph{Theorem} and @emph{Type} — instead of listing them all in one flat index.
+@item
+Removed@comma{} as tree-sitter replaces them: the variables @code{nael-font-lock-defaults}@comma{} @code{nael-imenu-generic-expression}@comma{} @code{nael-syntax-definition} and @code{nael-syntax-definition-pre}@comma{} as well as the functions @code{nael-navigation-defun-beginning}@comma{} @code{nael-navigation-defun-end} and @code{nael-navigation-defun-name}.
+@item
+The syntax table no longer treats @samp{«} and @samp{»} as comment delimiters.  Escaped identifiers like @samp{«foo bar»} are symbols@comma{} which is what they are to Lean.
+@item
+@code{nael-mode} declares @code{lean-ts-mode} as one of its parent modes@comma{} so configuration that others wrote for that name applies to Nael too.
+@end itemize
+
 @node Version 082 from 2026-02-22
 @section Version 0.8.2 from 2026-02-22
 
 @itemize
 @item
-Improved rules for Font-Lock: Highlight identifiers in their definitions.  For example, in “def foo : Nat := 123”, @samp{foo} will be highlighted (via Font-Lock).
+Improved rules for Font-Lock: Highlight identifiers in their definitions.  For example@comma{} in “def foo : Nat := 123”@comma{} @samp{foo} will be highlighted (via Font-Lock).
 @end itemize
 
 @node Version 080 from 2026-12-16
@@ -278,11 +375,11 @@ Improved rules for Font-Lock: Highlight identifiers in their definitions.  For e
 @item
 Fix bugs related to automatic abbreviation expansion:
 @item
-Backslash-dot-space now correctly expands to middledot-space, all while the cursor is positioned after the space character.
+Backslash-dot-space now correctly expands to middledot-space@comma{} all while the cursor is positioned after the space character.
 @item
-Adjacent abbreviations expand correctly, i.e. backslash-dot-backslash expands the first abbreviation, resulting in middledot-backslash.
+Adjacent abbreviations expand correctly@comma{} i.e. backslash-dot-backslash expands the first abbreviation@comma{} resulting in middledot-backslash.
 @item
-Two abbreviations have been dropped, namely backslash and plus-space.
+Two abbreviations have been dropped@comma{} namely backslash and plus-space.
 @end itemize
 
 @node Version 070 from 2025-12-15
@@ -292,7 +389,7 @@ Two abbreviations have been dropped, namely backslash and plus-space.
 @item
 Remove the @code{nael-markdown} package.  Move its code into @code{nael} package instead.  (Wrapped into @code{with-eval-after-load}.)
 @item
-@code{nael} is now on @uref{https://melpa.org/#/nael, Melpa} and @uref{https://stable.melpa.org/#/nael, Melpa-Stable}.  @code{nael-lsp} is not there yet.  (Addendum: @code{nael-lsp} is available on Melpa (and Melpa-Stable) too, since )
+@code{nael} is now on @uref{https://melpa.org/#/nael, Melpa} and @uref{https://stable.melpa.org/#/nael, Melpa-Stable}.  @code{nael-lsp} is not there yet.  (Addendum: @code{nael-lsp} is available on Melpa (and Melpa-Stable) too@comma{} since )
 @end itemize
 
 @node Version 062 from 2025-11-30
@@ -308,9 +405,9 @@ Re-add readme as .texi and .info to repository because Nael might soon be added 
 
 @itemize
 @item
-Remove .texi, .info, and -autoloads.el files from repository.  Thus, don't load autoloads-files from other Elisp sources.  This makes Nael compatible with package-vc.
+Remove .texi@comma{} .info@comma{} and -autoloads.el files from repository.  Thus@comma{} don't load autoloads-files from other Elisp sources.  This makes Nael compatible with package-vc.
 @item
-build.el: Only build files/targets passed as command-line arguments.  Valid arguments are abbreviations, autoloads, compile, info and root-readme.
+build.el: Only build files/targets passed as command-line arguments.  Valid arguments are abbreviations@comma{} autoloads@comma{} compile@comma{} info and root-readme.
 @item
 dir-locals.el: Remove an assignment of a non-core Emacs variable which lead to Emacs asking for confirmation.
 @item
@@ -320,7 +417,7 @@ Add several autoload-cookies.  This allows for simpler use-package expressions.
 @item
 README: Add changelog chapter.
 @item
-nael, nael-abbrev:
+nael@comma{} nael-abbrev:
 @itemize
 @item
 Rename nael-abbrev-table-only-singletons to nael-abbrev-singleton-table.
@@ -332,7 +429,7 @@ Rename nael-abbrev-table-only-skeletons to nael-abbrev-skeleton-table.
 @node License and Maintenance
 @chapter License and Maintenance
 
-Nael is effectively licensed under GNU GPL version 3 only.  More precisely, it is licensed under Apache-2.0 and sublicensed under GPL-3.0.
+Nael is effectively licensed under GNU GPL version 3 only.  More precisely@comma{} it is licensed under Apache-2.0 and sublicensed under GPL-3.0.
 
 Nael is maintained by @emph{Mekeor Melire} (@email{mailto:mekeor@@posteo.de, mekeor@@posteo.de}) on @uref{https://codeberg.org/mekeor/nael, Codeberg}.
 

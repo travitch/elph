@@ -202,19 +202,54 @@ Extra.html#Lean.Lsp.PlainTermGoal"
                         cb #'plist-get #'eglot--format-markup))
   t)
 
+(defun nael-eglot-infoview-request (method done)
+  "Request Lean's METHOD at point for `nael-infoview'.
+
+Call DONE with `ok' and the result, `error' and the error object, or
+`timeout'.  Return a function that cancels the request with
+`$/cancelRequest'.  There is no timeout: Lean answers requests at
+positions it has not elaborated yet once it has, and superseded
+requests are cancelled by the info view."
+  (let ((server (eglot--current-server-or-lose)))
+    ;; Changes are sent to the server on an idle timer; make sure the
+    ;; position refers to the text the server knows.
+    (eglot--signal-textDocument/didChange)
+    (let ((id (car (jsonrpc-async-request
+                    server method (eglot--TextDocumentPositionParams)
+                    :success-fn (lambda (result) (funcall done 'ok result))
+                    :error-fn (lambda (error) (funcall done 'error error))
+                    :timeout-fn (lambda () (funcall done 'timeout nil))
+                    :timeout nil))))
+      (lambda ()
+        (when (jsonrpc-running-p server)
+          (jsonrpc-notify server :$/cancelRequest (list :id id)))))))
+
+(defvar nael-infoview-mode)
+
 ;;;###autoload
 (defun nael-eglot-configure-when-managed ()
   "Buffer-locally set up ElDoc and Eglot for Nael.
 
 Use ElDoc documentation strategy `compose' and add ElDoc documentation
-functions for goal and term goal."
+functions for goal and term goal, unless `nael-infoview-mode' shows
+them instead.
+
+`eglot-managed-mode-hook' also runs when Eglot stops managing the
+buffer; then remove the functions, which would fail without a server."
   (interactive)
-  (setq-local eldoc-documentation-strategy
-              #'eldoc-documentation-compose)
-  (add-hook 'eldoc-documentation-functions
-            #'nael-eglot-eldoc-goal -90 'local)
-  (add-hook 'eldoc-documentation-functions
-            #'nael-eglot-eldoc-term-goal -80 'local))
+  (if (or (not (eglot-managed-p))
+          (bound-and-true-p nael-infoview-mode))
+      (progn
+        (remove-hook 'eldoc-documentation-functions
+                     #'nael-eglot-eldoc-goal 'local)
+        (remove-hook 'eldoc-documentation-functions
+                     #'nael-eglot-eldoc-term-goal 'local))
+    (setq-local eldoc-documentation-strategy
+                #'eldoc-documentation-compose)
+    (add-hook 'eldoc-documentation-functions
+              #'nael-eglot-eldoc-goal -90 'local)
+    (add-hook 'eldoc-documentation-functions
+              #'nael-eglot-eldoc-term-goal -80 'local)))
 
 ;;;###autoload
 (defun nael-eglot-configure-when-initialized (_)
