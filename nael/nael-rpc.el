@@ -49,9 +49,12 @@
 ;; `nael-rpc-lsp-request'.
 ;;
 ;; The file also holds what LSP clients share about Lean's interactive
-;; diagnostics: the option `nael-rpc-has-widgets', the hook
-;; `nael-rpc-diagnostics-functions' and the description of the trace
-;; placeholders in plain diagnostics.
+;; diagnostics: the option `nael-rpc-has-widgets', the hooks
+;; `nael-rpc-diagnostics-functions' and
+;; `nael-rpc-publish-diagnostics-functions' and the description of the
+;; trace placeholders in plain diagnostics.  Finally, transports know
+;; how to restart Lean's processing of a document, which
+;; `nael-rpc-restart-file' does for `nael-restart'.
 
 ;;; Code:
 
@@ -133,9 +136,17 @@ both ways; false is anything but t.
   in a managed buffer.  KEYS is a list of keywords, a path into the
   server's capabilities, such as (:semanticTokensProvider :legend).
   It returns the JSON value there, or nil if the server does not
-  announce it or the client ignores that capability."
+  announce it or the client ignores that capability.
+`restart-file', if non-nil, is a function of (CONNECTION), called in a
+  managed buffer.  It makes the server restart its processing of the
+  buffer's document, as the \"Restart File\" command of Lean's VS Code
+  extension does: it sends `textDocument/didClose', then
+  `textDocument/didOpen' with the buffer's current text and the extra
+  parameter `dependencyBuildMode' \"once\", which has Lean rebuild
+  the out-of-date imports first.  It also resets what the client
+  remembers about the document, as for any reopening."
   name connection live-p position-params request notify supports-p
-  capability)
+  capability restart-file)
 
 (defvar nael-rpc-transports nil
   "The registered `nael-rpc-transport's.
@@ -277,6 +288,8 @@ keep-alive notifications."
     (dolist (session (copy-sequence nael-rpc--sessions))
       (when (eq (nael-rpc--session-buffer session) buffer)
         (nael-rpc--drop-session session)))))
+
+(add-hook 'nael-restart-file-functions #'nael-rpc-drop-buffer -50)
 
 (defun nael-rpc-drop-connection (connection)
   "Drop the RPC sessions of CONNECTION, for example when it shut down."
@@ -596,6 +609,18 @@ called; that function also asks the server to cancel the request."
     (funcall done 'error "no language server")
     nil))
 
+;;;; Restarting a file
+
+(defun nael-rpc-restart-file ()
+  "Have the server managing this buffer restart its processing of it.
+See the `restart-file' function of `nael-rpc-transport'.  Return
+non-nil if the restart was requested, nil if no server manages the
+buffer or its transport cannot restart files."
+  (when-let* ((context (nael-rpc--context))
+              (restart (nael-rpc-transport-restart-file (car context))))
+    (funcall restart (cdr context))
+    t))
+
 ;;;; Diagnostics
 
 ;; `Lean.Widget.getInteractiveDiagnostics' answers at once with the
@@ -616,6 +641,24 @@ Nael's LSP clients run it, see `nael-rpc-diagnostics-changed'.")
   (when (buffer-live-p buffer)
     (with-demoted-errors "Error in `nael-rpc-diagnostics-functions': %S"
       (run-hook-with-args 'nael-rpc-diagnostics-functions buffer))))
+
+(defvar nael-rpc-publish-diagnostics-functions nil
+  "Functions called with the diagnostics a server publishes.
+Each is called with the buffer of the document and the diagnostics of
+a `textDocument/publishDiagnostics' notification: a vector of LSP
+Diagnostic objects as plists, the whole set of the document's current
+diagnostics, as received from the server.  Nael's LSP clients run it,
+see `nael-rpc-diagnostics-published'.")
+
+(defun nael-rpc-diagnostics-published (buffer diagnostics)
+  "Tell Nael that the server published DIAGNOSTICS for BUFFER.
+Run `nael-rpc-publish-diagnostics-functions', then
+`nael-rpc-diagnostics-functions'.  DIAGNOSTICS is as for the former."
+  (when (buffer-live-p buffer)
+    (with-demoted-errors "Error in `nael-rpc-publish-diagnostics-functions': %S"
+      (run-hook-with-args 'nael-rpc-publish-diagnostics-functions
+                          buffer diagnostics))
+    (nael-rpc-diagnostics-changed buffer)))
 
 (defun nael-rpc-describe-trace-placeholders (message)
   "Return MESSAGE, a plain diagnostic message, with traces described.

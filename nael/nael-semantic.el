@@ -851,6 +851,17 @@ gets all of tree-sitter.  LOUDLY is passed on to tree-sitter."
   (when nael-semantic-mode
     (nael-semantic--schedule)))
 
+(defun nael-semantic--restarted (buffer)
+  "Forget the tokens of BUFFER, whose file the server processes anew.
+Request new ones.  Meant for `nael-restart-file-functions'."
+  (with-current-buffer buffer
+    (when nael-semantic-mode
+      (nael-semantic--reset)
+      (font-lock-flush)
+      (nael-semantic--schedule))))
+
+(add-hook 'nael-restart-file-functions #'nael-semantic--restarted)
+
 (defun nael-semantic-available-p ()
   "Return non-nil if `nael-semantic-mode' can work in this buffer.
 That needs a Lean parse tree and a server that offers full semantic

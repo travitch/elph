@@ -1168,6 +1168,16 @@ published diagnostics for BUFFER or finished processing it."
 (add-hook 'nael-rpc-diagnostics-functions
           #'nael-infoview-lean--diagnostics-changed)
 
+(defun nael-infoview-lean--restarted (buffer)
+  "Query the views located in BUFFER anew, whose file was restarted.
+Meant for `nael-restart-file-functions', after the RPC sessions of
+BUFFER have been dropped: the new requests open new sessions with the
+server's new worker for the file."
+  (with-current-buffer buffer
+    (nael-infoview-refresh-buffer)))
+
+(add-hook 'nael-restart-file-functions #'nael-infoview-lean--restarted)
+
 (nael-infoview-lean--define-sources)
 
 ;;;; ElDoc and language servers

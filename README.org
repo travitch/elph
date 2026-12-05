@@ -45,6 +45,13 @@ Elaboration progress:
 
 - While the Lean server elaborates the buffer, the mode line shows how much of it is done, e.g. =Lean:42%=, the lines not yet elaborated are shaded, and on graphical frames a bar in the left fringe marks them.  Everything disappears once the whole buffer has been elaborated.  If elaboration stops due to a fatal error — an import that cannot be found, say, or a crashed worker — the mode line shows =Lean:fatal error= and the affected lines are shaded in red instead.
 
+Changed imports:
+
+- When a file that the buffer imports changes — you save it, or another program writes it — Lean does not elaborate the buffer again by itself: it reports that the imports are out of date, and Nael then restarts Lean's processing of the file, which rebuilds the changed imports (once) and elaborates the buffer's current text anew.  The buffer's text is left as it is.
+- Only the buffer you are looking at is restarted right away: the one in the selected window of the frame that has the input focus.  Other buffers are marked =Lean:stale= in the mode line, and restarted once you have been looking at them for half a second, so that saving a file does not have Lean rebuild and re-elaborate every open file that depends on it at once.
+- =C-c C-r= (~nael-restart-file~) restarts Lean's processing of the current buffer's file at any time, as the "Restart File" command of Lean's VS Code extension does.
+- If the imports are still reported out of date right after an automatic restart — they cannot be built, say — Nael does not try again by itself: the mark stays, a message says so, and =C-c C-r= restarts the file once you have fixed the problem.
+
 Abbreviations:
 
 - =C-c C-a= (~abbrev-mode~) enables abbreviations.
@@ -181,6 +188,16 @@ The shading uses the faces ~nael-progress-processing~ and ~nael-progress-fatal-e
 
 The Lean server reports progress many times per second; ~nael-progress-delay~, 0.1 seconds by default, is how long Nael waits before displaying the latest report, so that a burst of reports is displayed only once.
 
+** Restarting files
+
+When a file that a buffer imports changes, the Lean server publishes the information diagnostic /Imports are out of date and should be rebuilt/ at the top of the buffer; Lean's watchdog sends it to the open files that import a file that was saved (=textDocument/didSave=) or changed on disk (=workspace/didChangeWatchedFiles=; Eglot reports changes on disk only for files that it does not manage).  Nael recognizes it, and the header error /Imports are out of date and must be rebuilt/, by ~nael-stale-imports-regexp~.  It restarts a file by closing and opening it again in the server, with the parameter =dependencyBuildMode= set to =once=; Eglot and lsp-mode alike.
+
+~nael-auto-restart~, =focused= by default, restarts the buffer in the selected window of a focused frame (on a terminal, the selected window counts as focused) as soon as its imports are out of date, and any other buffer once it is focused.  Set it to =nil= to have buffers only marked =Lean:stale=, and restart them with =C-c C-r= yourself.
+
+~nael-auto-restart-min-interval~, 5 seconds by default, is the least time between two automatic restarts of a buffer: further changes of its imports in the meantime are covered by one more restart once the time has passed.  If the imports are reported out of date by the new worker before it has processed the buffer, the automatic restart did not help, and Nael does not restart the buffer by itself again until you do with =C-c C-r=.
+
+The mode-line indicator is the variable ~nael-restart-mode-line-string~, which Nael adds to ~mode-line-misc-info~ next to the progress indicator, with the face ~nael-restart-mode-line~.
+
 ** Abbreviations
 
 Nael's Abbrev tables use the =:regexp= property which is [[https://github.com/minad/cape/discussions/158#discussioncomment-14687758][incompatible]] with [[https://github.com/company-mode/company-mode][Company]]'s ~company-abbrev~ and [[https://github.com/minad/cape][Cape]]'s ~cape-abbrev~.  Instead, Nael supports completion-at-point natively via ~nael-abbrev-capf~.  This CAPF is buffer-locally added to ~completion-at-point-functions~ whenever Abbrev mode is enabled inside Nael.  To ditch this feature, set the ~nael-abbrev-capf~ variable to =nil=.
@@ -291,6 +308,7 @@ Since version 30 from 2025, Emacs' popular ~use-package~ macro supports a =:vc= 
 - Fixed: After ~eglot-shutdown~, moving point in a Nael buffer no longer reports “No current JSON-RPC connection”.
 - New: Where the Lean server has elaborated the code, its semantic highlighting replaces tree-sitter's for the categories the server classifies, instead of being added on top of it, and tree-sitter keeps only its lexical highlighting within its own parse errors; see /Semantic highlighting/ in the /Configuration/ chapter.  Set ~nael-semantic-highlighting~ to =nil= for the previous behaviour.
 - Changed: The font-lock features ~binder-notation~ (=∀=, =λ=, =∑= and the like), ~warning~ (=sorry= and run-time escape hatches), ~attribute~ (attribute names) and ~argument~ (named arguments) were split off from ~keyword~, ~preprocessor~ and ~property~.
+- New: When the imports of a buffer change, Nael restarts Lean's processing of the buffer, which rebuilds the imports; buffers in the background are marked =Lean:stale= in the mode line and restarted once focused.  =C-c C-r= (~nael-restart-file~) restarts a file by hand.  See /Restarting files/ in the /Configuration/ chapter and ~nael-auto-restart~.
 
 ** Version 0.9.0 from 2026-10-07
 

@@ -19,7 +19,8 @@
 ;; the `nael-rpc' transport through which Nael's info view calls Lean's
 ;; remote procedures, and through which `nael-semantic' requests Lean's
 ;; semantic tokens; lsp-mode's own semantic highlighting is turned off
-;; in the buffers where `nael-semantic-mode' is on.
+;; in the buffers where `nael-semantic-mode' is on.  The transport also
+;; restarts files whose imports changed, for `nael-restart'.
 
 ;;; Code:
 
@@ -30,6 +31,7 @@
 (require 'nael)
 (require 'nael-eglot)
 (require 'nael-progress)
+(require 'nael-restart)
 (require 'nael-rpc)
 (require 'nael-semantic)
 
@@ -85,7 +87,7 @@ buffer has changed and a newer report is due.  See
   "Handle `textDocument/publishDiagnostics' with PARAMS from WORKSPACE.
 Describe the trace placeholders of the messages for the user (see
 `nael-rpc-describe-trace-placeholders'), let lsp-mode handle the
-diagnostics, and run `nael-rpc-diagnostics-functions'."
+diagnostics, and tell Nael with `nael-rpc-diagnostics-published'."
   (when nael-rpc-has-widgets
     (seq-doseq (diagnostic (lsp-get params :diagnostics))
       (let ((message (lsp-get diagnostic :message)))
@@ -95,7 +97,9 @@ diagnostics, and run `nael-rpc-diagnostics-functions'."
   (lsp--on-diagnostics workspace params)
   (when-let* ((uri (lsp-get params :uri))
               (buffer (find-buffer-visiting (lsp--uri-to-path uri))))
-    (nael-rpc-diagnostics-changed buffer)))
+    (nael-rpc-diagnostics-published
+     buffer (and nael-rpc-publish-diagnostics-functions
+                 (nael-lsp--to-plist (lsp-get params :diagnostics))))))
 
 (defun nael-lsp--semantic-refresh (workspace _params)
   "Handle `workspace/semanticTokens/refresh' from WORKSPACE.
@@ -235,6 +239,29 @@ Call SUCCESS with the result or ERROR with the error object."
       (setq value (and value (not (symbolp value)) (lsp-get value key))))
     (nael-lsp--to-plist value)))
 
+(defun nael-lsp--restart-file (workspace)
+  "Have WORKSPACE's server restart its processing of the current buffer's file.
+Close the document and open it again, with the current text of the
+buffer and the parameter `dependencyBuildMode' \"once\", which has
+Lean rebuild the imports that are out of date, once; see
+`nael-restart-file'.
+
+lsp-mode cannot add a parameter to its `textDocument/didOpen', so this
+sends the notifications itself.  lsp-mode sends the changes it delays
+before any other message, so the old document is up to date when it
+is closed.  The buffer stays among the workspace's buffers, and the
+document keeps its version, which lsp-mode never resets either."
+  (with-lsp-workspace workspace
+    (lsp-notify "textDocument/didClose"
+                (list :textDocument (lsp--text-document-identifier)))
+    (lsp-notify "textDocument/didOpen"
+                (list :textDocument
+                      (list :uri (lsp--buffer-uri)
+                            :languageId (lsp-buffer-language)
+                            :version lsp--cur-version
+                            :text (lsp--buffer-content))
+                      :dependencyBuildMode "once"))))
+
 (nael-rpc-register-transport
  (nael-rpc-make-transport
   :name 'lsp-mode
@@ -244,13 +271,16 @@ Call SUCCESS with the result or ERROR with the error object."
   :request #'nael-lsp--rpc-request
   :notify #'nael-lsp--rpc-notify
   :supports-p (lambda (_workspace method) (lsp-feature? method))
-  :capability #'nael-lsp--capability))
+  :capability #'nael-lsp--capability
+  :restart-file #'nael-lsp--restart-file))
 
 (defun nael-lsp--rpc-when-managed ()
   "Drop the RPC sessions of the buffer once lsp-mode stops managing it.
-Meant for `lsp-managed-mode-hook'."
+Also forget whether its imports are out of date.  Meant for
+`lsp-managed-mode-hook'."
   (unless (bound-and-true-p lsp-managed-mode)
-    (nael-rpc-drop-buffer)))
+    (nael-rpc-drop-buffer)
+    (nael-restart-clear)))
 
 (add-hook 'lsp-managed-mode-hook #'nael-lsp--rpc-when-managed)
 

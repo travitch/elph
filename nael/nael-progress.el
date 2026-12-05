@@ -460,6 +460,10 @@ they stop managing a buffer, so that no outdated display remains."
     (remove-hook 'change-major-mode-hook #'nael-progress-clear t)
     (remove-hook 'before-revert-hook #'nael-progress-clear t)))
 
+;; A restarted file is processed anew by a new worker, which reports
+;; its own progress.
+(add-hook 'nael-restart-file-functions #'nael-progress-clear)
+
 (provide 'nael-progress)
 
 ;;; nael-progress.el ends here

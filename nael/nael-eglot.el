@@ -23,6 +23,8 @@
 ;; view uses, go through the transport registered with `nael-rpc'.
 ;; Lean's semantic tokens are requested by `nael-semantic' rather than
 ;; by `eglot-semantic-tokens-mode', which is turned off meanwhile.
+;; Files whose imports changed are restarted by `nael-restart', through
+;; `nael-eglot--restart-file'.
 
 ;;; Code:
 
@@ -32,6 +34,7 @@
 
 (require 'nael)
 (require 'nael-progress)
+(require 'nael-restart)
 (require 'nael-rpc)
 (require 'nael-semantic)
 
@@ -261,6 +264,33 @@ capability are assumed to be handled."
 Respects `eglot-ignored-server-capabilities'."
   (apply #'eglot-server-capable keys))
 
+(defun nael-eglot--did-open-params ()
+  "Return the parameters of `textDocument/didOpen' for restarting the buffer.
+They are Eglot's, plus `dependencyBuildMode' \"once\" (Lean's
+`LeanDidOpenTextDocumentParams'), which has Lean rebuild the imports
+that are out of date, once."
+  (list :textDocument (eglot--TextDocumentItem)
+        :dependencyBuildMode "once"))
+
+(defun nael-eglot--restart-file (server)
+  "Have SERVER restart its processing of the current buffer's file.
+Close the document and open it again, with the current text of the
+buffer, as `nael-restart-file' wants.
+
+Eglot cannot add a parameter to its `textDocument/didOpen', so this
+sends the notifications itself and resets the state of the buffer
+that Eglot's own `eglot--signal-textDocument/didClose' and
+`eglot--signal-textDocument/didOpen' reset: these are internals of
+Eglot, kept to this function.  Pending changes are dropped rather than
+sent, as Eglot's didOpen does: the text that didOpen sends includes
+them, and the idle timer that would send them finds nothing to send."
+  (eglot--signal-textDocument/didClose)
+  (setq eglot--recent-changes nil
+        eglot--docver 0
+        eglot--TextDocumentIdentifier-cache nil)
+  (eglot--flymake-reset)
+  (jsonrpc-notify server :textDocument/didOpen (nael-eglot--did-open-params)))
+
 (nael-rpc-register-transport
  (nael-rpc-make-transport
   :name 'eglot
@@ -270,14 +300,16 @@ Respects `eglot-ignored-server-capabilities'."
   :request #'nael-eglot--rpc-request
   :notify #'nael-eglot--rpc-notify
   :supports-p #'nael-eglot--supports-p
-  :capability #'nael-eglot--capability))
+  :capability #'nael-eglot--capability
+  :restart-file #'nael-eglot--restart-file))
 
 (defun nael-eglot--rpc-when-managed ()
   "Drop the RPC sessions of the current buffer once Eglot stops managing it.
-Meant for `eglot-managed-mode-hook', which also runs when the server
-shuts down."
+Also forget whether its imports are out of date.  Meant for
+`eglot-managed-mode-hook', which also runs when the server shuts down."
   (unless (eglot-managed-p)
-    (nael-rpc-drop-buffer)))
+    (nael-rpc-drop-buffer)
+    (nael-restart-clear)))
 
 (add-hook 'eglot-managed-mode-hook #'nael-eglot--rpc-when-managed)
 
@@ -453,7 +485,7 @@ options of `nael-eglot-contact' takes precedence."
   "Handle the diagnostics that SERVER publishes for the document URI.
 Describe the trace placeholders in DIAGNOSTICS for Flymake (see
 `nael-rpc-describe-trace-placeholders'), let Eglot handle them, and
-run `nael-rpc-diagnostics-functions'.  METHOD and ARGS are passed on."
+tell Nael with `nael-rpc-diagnostics-published'.  METHOD and ARGS are passed on."
   (when nael-rpc-has-widgets
     (setq args (plist-put
                 (copy-sequence args) :diagnostics
@@ -471,7 +503,7 @@ run `nael-rpc-diagnostics-functions'.  METHOD and ARGS are passed on."
   (when-let* ((uri)
               (path (expand-file-name (eglot-uri-to-path uri)))
               (buffer (eglot--find-buffer-visiting server path)))
-    (nael-rpc-diagnostics-changed buffer)))
+    (nael-rpc-diagnostics-published buffer diagnostics)))
 
 (defcustom nael-eglot-contact (list "lake" "serve")
   "Contact for Eglot server program for `nael-mode'.

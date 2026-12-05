@@ -6,7 +6,7 @@
 
 ;; Builders for the JSON that Lean's RPC methods return (as parsed by
 ;; Eglot: plists and vectors), a sample of interactive goals, and a
-;; fake RPC transport.
+;; fake RPC transport, which logs the restarts of files too.
 
 ;;; Code:
 
@@ -127,6 +127,8 @@ They contain 13 RPC references.")
                  (setq nael-rpc-test-pending (delq r nael-rpc-test-pending)))))
   :notify (lambda (_connection method params)
             (push (list 'notify method params) nael-rpc-test-log))
+  :restart-file (lambda (_connection)
+                  (push (list 'restart-file (buffer-name)) nael-rpc-test-log))
   :capability (lambda (_connection keys)
                 (let ((value nael-rpc-test-capabilities))
                   (dolist (key keys)
@@ -151,6 +153,10 @@ They contain 13 RPC references.")
   "Return the logged notifications for METHOD, most recent first."
   (seq-filter (lambda (e) (and (eq (car e) 'notify) (equal (cadr e) method)))
               nael-rpc-test-log))
+
+(defun nael-rpc-test-restarts ()
+  "Return how many restarts of files the fake transport was asked for."
+  (cl-count 'restart-file nael-rpc-test-log :key #'car))
 
 (defmacro nael-rpc-test-with-source (&rest body)
   "Run BODY in a fresh buffer that the fake transport serves."

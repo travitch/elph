@@ -77,6 +77,7 @@
 (declare-function nael-infoview-pin-copy "nael-infoview" ())
 (declare-function nael-infoview-lean-when-managed "nael-infoview-lean" ())
 (autoload 'nael-semantic-fontify-region "nael-semantic")
+(autoload 'nael-restart-file "nael-restart" nil t)
 
 ;; `treesit-ensure-installed' and `treesit-outline-predicate' were
 ;; introduced in Emacs 31.  Both are used guardedly.
@@ -1185,6 +1186,7 @@ and off when it stops.  ElDoc keeps showing everything else."
   "C-c C-e" #'eglot
   "C-c C-k" #'nael-abbrev-help
   "C-c C-p" #'nael-infoview-pin
+  "C-c C-r" #'nael-restart-file
   "C-c C-t" #'nael-infoview-toggle
   "C-c M-p" #'nael-infoview-pin-copy
   "C-c C-v" #'nael-infoview-display)
