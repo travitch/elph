@@ -15,7 +15,9 @@
 
 ;;; Commentary:
 
-;; This file configures `lsp-mode' for `nael-mode'.
+;; This file configures `lsp-mode' for `nael-mode'.  It also provides
+;; the `nael-rpc' transport through which Nael's info view calls Lean's
+;; remote procedures.
 
 ;;; Code:
 
@@ -26,6 +28,7 @@
 (require 'nael)
 (require 'nael-eglot)
 (require 'nael-progress)
+(require 'nael-rpc)
 
 (defgroup nael-lsp nil
   "`lsp-mode' configured for `nael-mode'."
@@ -84,6 +87,8 @@ buffer has changed and a newer report is due.  See
     handlers)
   :semantic-tokens-faces-overrides
   '(:types (("leanSorryLike" . font-lock-warning-face)))
+  ;; Encode RPC references as {"__rpcref": N}, as `nael-rpc' expects.
+  :custom-capabilities '((lean . ((rpcWireFormat . "v1"))))
   :server-id 'nael))
 
 ;; We could introduce the following interfaces so that we can use
@@ -121,20 +126,76 @@ Extra.html#Lean.Lsp.PlainGoal"
    :error-handler #'ignore
    :mode 'tick))
 
-(defun nael-lsp-infoview-request (method done)
-  "Request Lean's METHOD, a keyword, at point for `nael-infoview'.
+;;;; Lean's RPC protocol
 
-Call DONE with `ok' and the result or `error' and the error.  Return a
-function that cancels the request."
-  (let ((token (make-symbol "nael-infoview")))
-    (lsp-request-async
-     (substring (symbol-name method) 1)
-     (lsp--text-document-position-params)
-     (lambda (result) (funcall done 'ok result))
-     :error-handler (lambda (error) (funcall done 'error error))
-     :cancel-token token
-     :mode 'detached)
+(defun nael-lsp--to-plist (value)
+  "Return VALUE, a JSON value from lsp-mode, with objects as plists.
+lsp-mode decodes JSON objects as hash tables unless `lsp-use-plists'
+is set; `nael-rpc' expects plists with keyword keys."
+  (cond ((hash-table-p value)
+         (let ((plist nil))
+           (maphash (lambda (key x)
+                      (push (intern (concat ":" key)) plist)
+                      (push (nael-lsp--to-plist x) plist))
+                    value)
+           (nreverse plist)))
+        ((vectorp value) (vconcat (mapcar #'nael-lsp--to-plist value)))
+        ((and (consp value) (keywordp (car value)))
+         (cl-loop for (key x) on value by #'cddr
+                  collect key collect (nael-lsp--to-plist x)))
+        (t value)))
+
+(defun nael-lsp--rpc-connection ()
+  "Return the lsp-mode workspace of Nael managing this buffer, or nil."
+  (and (bound-and-true-p lsp-managed-mode)
+       (cl-find-if (lambda (workspace)
+                     (eq (lsp--client-server-id
+                          (lsp--workspace-client workspace))
+                         'nael))
+                   (lsp-workspaces))))
+
+(defun nael-lsp--rpc-live-p (workspace)
+  "Return non-nil if WORKSPACE is initialized and its server runs."
+  (eq (lsp--workspace-status workspace) 'initialized))
+
+(defun nael-lsp--rpc-position-params ()
+  "Return the TextDocumentPositionParams of point, as a plist."
+  (nael-lsp--to-plist (lsp--text-document-position-params)))
+
+(defun nael-lsp--rpc-request (workspace method params success error)
+  "Send the request METHOD with PARAMS to WORKSPACE; return a canceller.
+Call SUCCESS with the result or ERROR with the error object."
+  (let ((token (make-symbol "nael-rpc")))
+    (with-lsp-workspace workspace
+      (lsp-request-async
+       method params
+       (lambda (result) (funcall success (nael-lsp--to-plist result)))
+       :error-handler (lambda (err) (funcall error (nael-lsp--to-plist err)))
+       :cancel-token token
+       :mode 'detached))
     (lambda () (lsp-cancel-request-by-token token))))
+
+(defun nael-lsp--rpc-notify (workspace method params)
+  "Send the notification METHOD with PARAMS to WORKSPACE."
+  (with-lsp-workspace workspace
+    (lsp-notify method params)))
+
+(nael-rpc-register-transport
+ (nael-rpc-make-transport
+  :name 'lsp-mode
+  :connection #'nael-lsp--rpc-connection
+  :live-p #'nael-lsp--rpc-live-p
+  :position-params #'nael-lsp--rpc-position-params
+  :request #'nael-lsp--rpc-request
+  :notify #'nael-lsp--rpc-notify))
+
+(defun nael-lsp--rpc-when-managed ()
+  "Drop the RPC sessions of the buffer once lsp-mode stops managing it.
+Meant for `lsp-managed-mode-hook'."
+  (unless (bound-and-true-p lsp-managed-mode)
+    (nael-rpc-drop-buffer)))
+
+(add-hook 'lsp-managed-mode-hook #'nael-lsp--rpc-when-managed)
 
 (defvar nael-infoview-mode)
 

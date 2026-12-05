@@ -9,29 +9,40 @@
 
 ;; Sources for `nael-infoview' that show Lean's proof state:
 ;;
-;; - `lean-goal': the tactic state, from `$/lean/plainGoal';
-;; - `lean-term-goal': the expected type, from `$/lean/plainTermGoal'.
+;; - `lean-goal': the tactic state, from Lean's RPC procedure
+;;   `Lean.Widget.getInteractiveGoals';
+;; - `lean-term-goal': the expected type, from
+;;   `Lean.Widget.getInteractiveTermGoal'.
 ;;
-;; Requests go through Eglot (`nael-eglot-infoview-request') or
-;; lsp-mode (`nael-lsp-infoview-request'), whichever manages the
-;; buffer.  While `nael-infoview-mode' is on, Nael's ElDoc goal
-;; functions are disabled, so that ElDoc only shows the rest (hover,
-;; signatures, diagnostics).
+;; Calls go through `nael-rpc', whose transports are Eglot
+;; (`nael-eglot') and lsp-mode (`nael-lsp').  While `nael-infoview-mode'
+;; is on, Nael's ElDoc goal functions are disabled, so that ElDoc only
+;; shows the rest (hover, signatures, diagnostics).
+;;
+;; The goals are rendered from the server's structure, not from text:
+;; each goal is its case label, its hypotheses and its target after the
+;; goal prefix (`⊢', or `|' in `conv' mode).  The terms are the server's
+;; pretty-printed text, with its line breaks and indentation, and with
+;; the faces of goal diffs.  Every subexpression that the server tags
+;; carries its `SubexprInfo' in the text property
+;; `nael-infoview-lean-subexprs'; see `nael-infoview-lean-subexpr-at'.
+;; The RPC references in a rendering are released when the section's
+;; body is replaced or its view killed.
 
 ;;; Code:
 
 (require 'cl-lib)
-(require 'treesit)
+(require 'diff-mode)
+(require 'seq)
 
 (require 'nael)
 (require 'nael-infoview)
+(require 'nael-rpc)
 
 (declare-function eglot-managed-p "eglot" ())
-(declare-function nael-eglot-infoview-request "nael-eglot" (method done))
 (declare-function nael-eglot-configure-when-managed "nael-eglot" ())
 (declare-function nael-eglot-eldoc-goal "nael-eglot" (cb &rest _))
 (declare-function nael-eglot-eldoc-term-goal "nael-eglot" (cb &rest _))
-(declare-function nael-lsp-infoview-request "nael-lsp" (method done))
 (declare-function nael-lsp-configure-when-managed "nael-lsp" ())
 (declare-function nael-lsp-eldoc-goal "nael-lsp" (cb &rest _))
 (declare-function nael-lsp-eldoc-term-goal "nael-lsp" (cb &rest _))
@@ -56,114 +67,294 @@ reports one."
            (nael-infoview-lean--define-sources)))
   :group 'nael-infoview-lean)
 
-;;;; Requests
+(defcustom nael-infoview-lean-highlight-subexpr t
+  "Whether to highlight the subexpression at point in an info view.
+The innermost subexpression of a goal that the server tagged, which
+is what hovering or jumping to a definition from there would be about,
+is shown in the face `nael-infoview-lean-subexpr-highlight'."
+  :type 'boolean
+  :group 'nael-infoview-lean)
 
-(defun nael-infoview-lean-get (response key)
-  "Return the value of KEY in RESPONSE, a plist or hash table, or nil.
-Eglot decodes JSON objects as plists, lsp-mode as hash tables unless
-`lsp-use-plists' is set."
-  (cond ((hash-table-p response)
-         (gethash (substring (symbol-name key) 1) response))
-        ((listp response) (plist-get response key))))
+;;;; Faces
 
-(defun nael-infoview-lean-request (method)
-  "Return a source `:request' function for Lean's LSP METHOD at point."
-  (lambda (done)
-    (cond ((and (fboundp 'eglot-managed-p) (eglot-managed-p))
-           (nael-eglot-infoview-request method done))
-          ((bound-and-true-p lsp-managed-mode)
-           (nael-lsp-infoview-request method done))
-          (t (funcall done 'error "no language server") nil))))
+(defface nael-infoview-lean-case
+  '((t :inherit font-lock-keyword-face))
+  "Face of the label `case NAME' of a goal."
+  :group 'nael-infoview-lean)
 
-;;;; Fontification
+(defface nael-infoview-lean-goal-prefix
+  '((t :inherit font-lock-keyword-face :weight bold))
+  "Face of the prefix of a goal's target, such as `⊢'."
+  :group 'nael-infoview-lean)
 
-(defvar nael-infoview-lean--fontify-buffer " *nael-infoview-lean-fontify*"
-  "Name of the buffer reused to fontify goals.")
+(defface nael-infoview-lean-hyp-name
+  '((t :inherit font-lock-variable-name-face))
+  "Face of the names of a hypothesis."
+  :group 'nael-infoview-lean)
 
-(defvar nael-infoview-lean--fontify-settings nil
-  "The `nael--font-lock-settings' the fontify buffer was set up from.")
+(defface nael-infoview-lean-instance-name
+  '((t :inherit font-lock-builtin-face :slant italic))
+  "Face of the names of a hypothesis that is a type-class instance."
+  :group 'nael-infoview-lean)
 
-(defvar nael-infoview-lean--cache (make-hash-table :test #'equal)
-  "Fontified goals, by their text.")
+(defface nael-infoview-lean-type-name
+  '((t :inherit font-lock-type-face))
+  "Face of the names of a hypothesis that is a type."
+  :group 'nael-infoview-lean)
 
-(defvar nael-infoview-lean-cache-size 500
-  "Number of fontified goals kept before the cache is cleared.")
+(defface nael-infoview-lean-inserted
+  '((t :inherit diff-added))
+  "Face of a goal or hypothesis that the previous tactic state lacked.
+It applies to the names of a hypothesis, and to the case label and the
+prefix of a goal."
+  :group 'nael-infoview-lean)
 
-(defun nael-infoview-lean--fontify-setup ()
-  "Prepare the current buffer to fontify Lean, unless already done.
-Return non-nil if the grammar is available."
-  (and (treesit-ready-p 'lean t)
-       (or (and (eq nael-infoview-lean--fontify-settings
-                    nael--font-lock-settings)
-                treesit-primary-parser)
-           (progn
-             (setq-local treesit-primary-parser
-                         (treesit-parser-create 'lean))
-             ;; Copy: the recomputation records each feature's
-             ;; enablement in the settings, which `nael-mode' buffers
-             ;; share.
-             (setq-local treesit-font-lock-settings
-                         (mapcar #'copy-sequence nael--font-lock-settings))
-             (setq-local treesit-font-lock-feature-list
-                         nael-font-lock-feature-list)
-             (treesit-font-lock-recompute-features)
-             (setq nael-infoview-lean--fontify-settings
-                   nael--font-lock-settings)
-             t))))
+(defface nael-infoview-lean-removed
+  '((t :inherit diff-removed))
+  "Face of a goal or hypothesis that the next tactic state will lack.
+It applies to the names of a hypothesis, and to the case label and the
+prefix of a goal."
+  :group 'nael-infoview-lean)
 
-(defun nael-infoview-lean-fontify (strings)
-  "Return STRINGS, a list of Lean snippets such as goals, fontified.
-Snippets not fontified before are inserted together and parsed once;
-results are cached by text.  A goal is not a whole Lean module, so
-most of it ends up inside an ERROR node of the parse tree; the
-font-lock queries still match within such a node."
-  (let ((missing (cl-remove-if (lambda (s) (gethash s nael-infoview-lean--cache))
-                               (delete-dups (copy-sequence strings)))))
-    (when missing
-      (when (> (hash-table-count nael-infoview-lean--cache)
-               nael-infoview-lean-cache-size)
-        (clrhash nael-infoview-lean--cache))
-      (with-current-buffer (get-buffer-create
-                            nael-infoview-lean--fontify-buffer)
-        (let ((ready (nael-infoview-lean--fontify-setup))
-              (bounds nil))
-          (erase-buffer)
-          (dolist (s missing)
-            (let ((beg (point)))
-              (insert s)
-              (push (cons beg (point)) bounds))
-            ;; Separate the snippets so that one's unfinished term is
-            ;; not continued by the next.
-            (insert "\n\n"))
-          (when ready
-            (treesit-font-lock-fontify-region (point-min) (point-max)))
-          (cl-loop for s in missing
-                   for (beg . end) in (nreverse bounds)
-                   do (puthash s (buffer-substring beg end)
-                               nael-infoview-lean--cache)))))
-    (mapcar (lambda (s) (gethash s nael-infoview-lean--cache)) strings)))
+(defface nael-infoview-lean-was-changed
+  '((t :inherit diff-refine-added))
+  "Face of a subexpression that the last tactic changed."
+  :group 'nael-infoview-lean)
 
-(defun nael-infoview-lean--indent (string)
-  "Return STRING with every line indented by two spaces."
-  (replace-regexp-in-string "^" "  " string))
+(defface nael-infoview-lean-was-inserted
+  '((t :inherit diff-refine-added))
+  "Face of a subexpression that the last tactic inserted."
+  :group 'nael-infoview-lean)
+
+(defface nael-infoview-lean-was-deleted
+  '((t :inherit diff-refine-added))
+  "Face of a subexpression that the last tactic deleted."
+  :group 'nael-infoview-lean)
+
+(defface nael-infoview-lean-will-change
+  '((t :inherit diff-refine-removed))
+  "Face of a subexpression that the next tactic will change."
+  :group 'nael-infoview-lean)
+
+(defface nael-infoview-lean-will-insert
+  '((t :inherit diff-refine-removed))
+  "Face of a subexpression where the next tactic will insert something."
+  :group 'nael-infoview-lean)
+
+(defface nael-infoview-lean-will-delete
+  '((t :inherit diff-refine-removed))
+  "Face of a subexpression that the next tactic will delete."
+  :group 'nael-infoview-lean)
+
+(defface nael-infoview-lean-subexpr-highlight
+  '((t :inherit highlight))
+  "Face of the subexpression at point; see `nael-infoview-lean-highlight-subexpr'."
+  :group 'nael-infoview-lean)
+
+(defconst nael-infoview-lean-diff-faces
+  '(("wasChanged" . nael-infoview-lean-was-changed)
+    ("willChange" . nael-infoview-lean-will-change)
+    ("wasInserted" . nael-infoview-lean-was-inserted)
+    ("willInsert" . nael-infoview-lean-will-insert)
+    ("wasDeleted" . nael-infoview-lean-was-deleted)
+    ("willDelete" . nael-infoview-lean-will-delete))
+  "Alist mapping the `diffStatus' of a subexpression to its face.")
+
+;;;; Rendering
+
+;; The text properties of a rendering:
+;;
+;; - `nael-infoview-lean-subexprs': on the text of each subexpression
+;;   that the server tagged, the list of the `SubexprInfo's (JSON plists
+;;   with `:info', an RPC reference, `:subexprPos' and `:diffStatus')
+;;   of the subexpressions it is part of, innermost first.  Each plist
+;;   is a distinct object, so the extent of a subexpression is where it
+;;   is `memq' of the property.
+;; - `nael-infoview-lean-hyp': on a hypothesis, its JSON plist.
+;; - `nael-infoview-lean-goal': on a goal, its JSON plist (with `:ctx').
+;; - `nael-infoview-lean-result': on the whole rendering, the
+;;   `nael-rpc-result' that holds the references, for further calls with
+;;   `nael-rpc-call-at'.
+
+(defun nael-infoview-lean--true-p (value)
+  "Return non-nil if VALUE, an optional JSON boolean, is true."
+  (eq value t))
+
+(defun nael-infoview-lean--insert-code (code)
+  "Insert CODE, a Lean `TaggedText SubexprInfo' as JSON, at point.
+The text is the server's, unchanged; see the commentary of this
+section for the text properties."
+  (cond
+   ((stringp (plist-get code :text))
+    (insert (plist-get code :text)))
+   ((plist-member code :append)
+    (mapc #'nael-infoview-lean--insert-code (plist-get code :append)))
+   ((plist-member code :tag)
+    (let* ((tag (plist-get code :tag))
+           (info (aref tag 0))
+           (beg (point)))
+      (nael-infoview-lean--insert-code (aref tag 1))
+      (let ((end (point))
+            (pos beg))
+        ;; Add INFO as the outermost subexpression of the text, whose
+        ;; inner subexpressions were added by the recursive call.
+        (while (< pos end)
+          (let ((next (next-single-property-change
+                       pos 'nael-infoview-lean-subexprs nil end)))
+            (put-text-property pos next 'nael-infoview-lean-subexprs
+                               (append (get-text-property
+                                        pos 'nael-infoview-lean-subexprs)
+                                       (list info)))
+            (setq pos next)))
+        (when-let* ((face (cdr (assoc (plist-get info :diffStatus)
+                                      nael-infoview-lean-diff-faces))))
+          ;; Append, so that the faces of inner subexpressions win.
+          (add-face-text-property beg end face t)))))
+   (t (error "Unknown TaggedText: %S" code))))
+
+(defun nael-infoview-lean--diff-face (object)
+  "Return the face of OBJECT, a goal or hypothesis, for its diff status."
+  (cond ((nael-infoview-lean--true-p (plist-get object :isInserted))
+         'nael-infoview-lean-inserted)
+        ((nael-infoview-lean--true-p (plist-get object :isRemoved))
+         'nael-infoview-lean-removed)))
+
+(defun nael-infoview-lean--insert-hyp (hyp)
+  "Insert HYP, a Lean `InteractiveHypothesisBundle' as JSON, at point."
+  (let ((beg (point))
+        (name-face (cond ((nael-infoview-lean--true-p
+                           (plist-get hyp :isInstance))
+                          'nael-infoview-lean-instance-name)
+                         ((nael-infoview-lean--true-p (plist-get hyp :isType))
+                          'nael-infoview-lean-type-name)
+                         (t 'nael-infoview-lean-hyp-name)))
+        (diff-face (nael-infoview-lean--diff-face hyp))
+        ;; As the server's own `InteractiveGoalCore.pretty'.
+        (names (cl-remove "[anonymous]" (append (plist-get hyp :names) nil)
+                          :test #'equal)))
+    (insert (mapconcat (lambda (name)
+                         (propertize name 'face
+                                     (if diff-face (list diff-face name-face)
+                                       name-face)))
+                       names " "))
+    (insert (if names " : " ": "))
+    (nael-infoview-lean--insert-code (plist-get hyp :type))
+    (when-let* ((value (plist-get hyp :val)))
+      (insert " := ")
+      (nael-infoview-lean--insert-code value))
+    (put-text-property beg (point) 'nael-infoview-lean-hyp hyp)))
+
+(defun nael-infoview-lean--insert-goal (goal prefix)
+  "Insert GOAL, a Lean interactive goal as JSON, at point.
+PREFIX is the prefix of the target if GOAL has no `goalPrefix'."
+  (let ((beg (point))
+        (diff-face (nael-infoview-lean--diff-face goal)))
+    (when-let* ((name (plist-get goal :userName)))
+      (insert (propertize (concat "case " name)
+                          'face (if diff-face
+                                    (list diff-face 'nael-infoview-lean-case)
+                                  'nael-infoview-lean-case))
+              "\n"))
+    (seq-doseq (hyp (plist-get goal :hyps))
+      (nael-infoview-lean--insert-hyp hyp)
+      (insert "\n"))
+    (insert (propertize (or (plist-get goal :goalPrefix) prefix)
+                        'face (if diff-face
+                                  (list diff-face
+                                        'nael-infoview-lean-goal-prefix)
+                                'nael-infoview-lean-goal-prefix)))
+    (nael-infoview-lean--insert-code (plist-get goal :type))
+    (put-text-property beg (point) 'nael-infoview-lean-goal goal)))
+
+(defun nael-infoview-lean-render-goals (goals &optional result)
+  "Return GOALS, a list or vector of Lean interactive goals, as a string.
+Goals are separated by a blank line.  RESULT, if non-nil, is the
+`nael-rpc-result' they come from, recorded in the text."
+  (with-temp-buffer
+    (let ((first t))
+      (seq-doseq (goal goals)
+        (unless first (insert "\n\n"))
+        (setq first nil)
+        (nael-infoview-lean--insert-goal goal "⊢ ")))
+    (when result
+      (put-text-property (point-min) (point-max)
+                         'nael-infoview-lean-result result))
+    (buffer-string)))
+
+(defun nael-infoview-lean--render-goals (result)
+  "Render the goals of RESULT, from `getInteractiveGoals', or return nil."
+  (when-let* ((goals (plist-get (nael-rpc-result-value result) :goals))
+              ((not (seq-empty-p goals))))
+    (nael-infoview-lean-render-goals goals result)))
+
+(defun nael-infoview-lean--render-term-goal (result)
+  "Render the goal of RESULT, from `getInteractiveTermGoal', or return nil."
+  (when-let* ((goal (nael-rpc-result-value result)))
+    (nael-infoview-lean-render-goals (list goal) result)))
+
+(defun nael-infoview-lean-subexpr-at (&optional pos)
+  "Return the innermost tagged subexpression at POS, or nil.
+The value is a `SubexprInfo' as a JSON plist; the property
+`nael-infoview-lean-result' at POS is the RPC result holding its
+references.  POS defaults to point."
+  (car (get-text-property (or pos (point)) 'nael-infoview-lean-subexprs)))
+
+(defun nael-infoview-lean-subexpr-bounds (info &optional pos)
+  "Return (BEG . END) of the subexpression INFO around POS, or nil.
+INFO is as returned by `nael-infoview-lean-subexpr-at'."
+  (let ((pos (or pos (point)))
+        (prop 'nael-infoview-lean-subexprs))
+    (when (memq info (get-text-property pos prop))
+      (let ((beg pos) (end pos))
+        (while (and (> beg (point-min))
+                    (memq info (get-text-property (1- beg) prop)))
+          (setq beg (previous-single-property-change beg prop nil
+                                                     (point-min))))
+        (while (and (< end (point-max))
+                    (memq info (get-text-property end prop)))
+          (setq end (next-single-property-change end prop nil (point-max))))
+        (cons beg end)))))
+
+;;;; Highlighting the subexpression at point
+
+(defvar-local nael-infoview-lean--highlight nil
+  "Overlay of the highlighted subexpression in an info view, or nil.")
+
+(defun nael-infoview-lean--highlight-at-point ()
+  "Highlight the innermost subexpression at point in an info view."
+  (let ((bounds (and nael-infoview-lean-highlight-subexpr
+                     (when-let* ((info (nael-infoview-lean-subexpr-at)))
+                       (nael-infoview-lean-subexpr-bounds info)))))
+    (cond
+     ((null bounds)
+      (when nael-infoview-lean--highlight
+        (delete-overlay nael-infoview-lean--highlight)))
+     (nael-infoview-lean--highlight
+      (move-overlay nael-infoview-lean--highlight (car bounds) (cdr bounds)))
+     (t
+      (setq nael-infoview-lean--highlight
+            (make-overlay (car bounds) (cdr bounds) nil t nil))
+      (overlay-put nael-infoview-lean--highlight
+                   'face 'nael-infoview-lean-subexpr-highlight)))))
+
+(defun nael-infoview-lean--view-setup ()
+  "Set up the highlighting of subexpressions in an info view."
+  (add-hook 'post-command-hook #'nael-infoview-lean--highlight-at-point nil t))
+
+(add-hook 'nael-infoview-view-mode-hook #'nael-infoview-lean--view-setup)
 
 ;;;; Sources
 
-(defun nael-infoview-lean-render-goals (response)
-  "Render the goals of a `$/lean/plainGoal' RESPONSE, or return nil."
-  (when-let* ((goals (nael-infoview-lean-get response :goals))
-              ((not (seq-empty-p goals))))
-    (mapconcat #'nael-infoview-lean--indent
-               (nael-infoview-lean-fontify (append goals nil))
-               "\n\n")))
+(defun nael-infoview-lean-request (method)
+  "Return a source `:request' function that calls Lean's RPC METHOD.
+METHOD takes the TextDocumentPositionParams of point as parameters."
+  (lambda (done)
+    (nael-rpc-call method #'identity done)))
 
-(defun nael-infoview-lean-render-term-goal (response)
-  "Render the goal of a `$/lean/plainTermGoal' RESPONSE, or return nil."
-  (when-let* ((goal (nael-infoview-lean-get response :goal))
-              ((stringp goal))
-              ((not (string-empty-p goal))))
-    (nael-infoview-lean--indent (car (nael-infoview-lean-fontify
-                                      (list goal))))))
+(defun nael-infoview-lean--key (result)
+  "Return what identifies the rendering of RESULT, but its references."
+  (cons (nael-rpc-result-session-id result)
+        (nael-rpc-strip-refs (nael-rpc-result-value result))))
 
 (defun nael-infoview-lean--define-sources ()
   "Register the Lean sources with `nael-infoview'."
@@ -172,21 +363,27 @@ font-lock queries still match within such a node."
    :title "Tactic state"
    :order 10
    :delay 0.1
-   :request (nael-infoview-lean-request :$/lean/plainGoal)
-   :render #'nael-infoview-lean-render-goals
-   :key (lambda (response) (nael-infoview-lean-get response :rendered))
+   :request (nael-infoview-lean-request "Lean.Widget.getInteractiveGoals")
+   :render #'nael-infoview-lean--render-goals
+   :key #'nael-infoview-lean--key
+   :release #'nael-rpc-dispose
+   :retain #'nael-rpc-retain
    ;; A response without goals means the proof is complete here; no
    ;; response means this is not inside a tactic block.
-   :describe-empty (lambda (response) (if response "no goals" "none here"))
+   :describe-empty (lambda (result)
+                     (if (nael-rpc-result-value result) "no goals"
+                       "none here"))
    :empty-policy 'keep-dimmed)
   (nael-infoview-define-source
    'lean-term-goal
    :title "Expected type"
    :order 20
    :delay 0.1
-   :request (nael-infoview-lean-request :$/lean/plainTermGoal)
-   :render #'nael-infoview-lean-render-term-goal
-   :key (lambda (response) (nael-infoview-lean-get response :goal))
+   :request (nael-infoview-lean-request "Lean.Widget.getInteractiveTermGoal")
+   :render #'nael-infoview-lean--render-term-goal
+   :key #'nael-infoview-lean--key
+   :release #'nael-rpc-dispose
+   :retain #'nael-rpc-retain
    :empty-policy 'hide
    :suppress-when (and (eq nael-infoview-lean-term-goal
                            'when-no-tactic-state)

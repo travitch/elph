@@ -35,6 +35,7 @@ Info view (tactic state and expected type):
 - =C-c M-p= (~nael-infoview-pin-copy~) opens an additional pinned view at point, while the existing one keeps following.
 - Inside an info view, =p= pins or unpins, =P= opens a pinned copy, =u= makes a pinned view follow point again, =RET= jumps to the view's location, =g= re-queries the language server and =q= closes the window.
 - Content that no longer describes the location — while Lean is still answering, or where there is no tactic state — stays in place, dimmed, instead of disappearing.
+- Goals are Lean's /interactive goals/, as in VS Code: each goal shows its case label, its hypotheses (several with the same type on one line, a ~let~ with its value after ~:=~) and its target after =⊢= (=|= in ~conv~ mode), in Lean's own line breaks and indentation.  Goal diffs are highlighted: in green what the last tactic changed or added, in red what the next one will change or remove.  Moving point over a goal highlights the subexpression at point.
 
 Elaboration progress:
 
@@ -132,6 +133,8 @@ Both options are marked safe for file- and directory-local variables, so a proje
 A window above or below others is resized per ~nael-infoview-window-resize~: by default it grows to fit, up to ~nael-infoview-window-max-height~, but never shrinks while you move.
 
 ~nael-infoview-lean-term-goal~ chooses when the expected type is shown: only where there is no tactic state (the default; elsewhere it mostly repeats the tactic state's target), or =always=.
+
+The faces of goals are in the customization group ~nael-infoview-lean~: ~nael-infoview-lean-case~, ~nael-infoview-lean-goal-prefix~, ~nael-infoview-lean-hyp-name~, ~nael-infoview-lean-instance-name~ (type-class instances), ~nael-infoview-lean-type-name~ (hypotheses that are types), ~nael-infoview-lean-inserted~ and ~nael-infoview-lean-removed~ (goals and hypotheses that a tactic adds or removes), one face per kind of subexpression diff (~nael-infoview-lean-was-changed~, ~nael-infoview-lean-will-change~ and so on), and ~nael-infoview-lean-subexpr-highlight~ for the subexpression at point, which ~nael-infoview-lean-highlight-subexpr~ turns off.  The width at which Lean breaks lines is the server's option =format.width=.
 
 ~nael-infoview-dim-delay~, 0.3 seconds by default, is how long a section may wait for the language server before it is dimmed as outdated.
 
@@ -255,6 +258,7 @@ Since version 30 from 2025, Emacs' popular ~use-package~ macro supports a =:vc= 
 ** Unreleased
 
 - New: An info view for the tactic state and the expected type at point, replacing ElDoc for this purpose; see the /Info view/ sections of the /Usage/ and /Configuration/ chapters.  It updates about 0.1 seconds after point comes to rest instead of ElDoc's 0.5 seconds, never displays a goal for a position point has already left, keeps its size, and can be pinned to a location with =C-c C-p=.  Set ~nael-prepare-infoview~ to =nil= to keep using ElDoc.
+- The info view shows Lean's interactive goals (the RPC procedures ~Lean.Widget.getInteractiveGoals~ and ~getInteractiveTermGoal~) instead of plain text: hypotheses, targets, case labels, ~let~ values and goal diffs keep their structure and the server's formatting, and each subexpression carries its information from the server for features to come, such as hovering over a subterm.  Lean's remote procedure calls are implemented in ~nael-rpc~, for Eglot and lsp-mode alike.
 - New key bindings in ~nael-mode-map~: =C-c C-p= (~nael-infoview-pin~), =C-c M-p= (~nael-infoview-pin-copy~) and =C-c C-v= (~nael-infoview-display~).
 - Requests for the tactic state and the expected type that ElDoc issues are now cancelled when superseded, and their answers are dropped when point has moved on.
 - New: While the Lean server elaborates a buffer, its progress is shown in the mode line, the lines not yet elaborated are shaded, and a bar marks them in the fringe; see the /Elaboration progress/ sections of the /Usage/ and /Configuration/ chapters.

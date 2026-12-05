@@ -125,7 +125,7 @@ on the right) are never resized."
                (:copier nil))
   "One kind of state at a location; see `nael-infoview-define-source'."
   name title (order 50) (delay 0.1) request render key describe-empty
-  (empty-policy 'keep-dimmed) suppress-when)
+  (empty-policy 'keep-dimmed) suppress-when release retain)
 
 (defvar nael-infoview--sources (make-hash-table :test #'eq)
   "Registered sources, by name.")
@@ -155,6 +155,15 @@ PROPS is a property list:
   keeps only the header with the note.
 `:suppress-when' is a list of source names: while any of them has a
   non-empty result in the same view, this section is hidden.
+`:release', if non-nil, is a function of the payload of a successful
+  response, called once the payload is no longer needed: when it is
+  ignored, empty or a duplicate (same key), or when the body rendered
+  from it is replaced or its view killed.  Use it for payloads that
+  hold resources of the server.
+`:retain', if non-nil, is a function of such a payload that adds an
+  owner, who will call `:release' too; it is called when a view's
+  sections are copied.  Without it, sections with `:release' are not
+  copied but requested again.
 
 Return NAME."
   (puthash name
@@ -180,6 +189,7 @@ Return NAME."
   source
   status          ; nil (never answered), `ok', `empty' or `error'
   content         ; last non-empty body
+  payload         ; payload that `content' was rendered from
   key             ; key of the payload that produced `content'
   note            ; header note for `empty' and `error'
   pending         ; float-time since which it is pending, or nil
@@ -250,12 +260,28 @@ Does nothing if VIEW already has exactly these sources."
                                (nael-infoview--source name))))))
     (unless (equal sources (nael-infoview--view-sources view))
       (mapc #'nael-infoview--abort (nael-infoview--view-sections view))
+      (mapc #'nael-infoview--release-section
+            (nael-infoview--view-sections view))
       (setf (nael-infoview--view-sources view) sources
             (nael-infoview--view-sections view)
             (mapcar #'nael-infoview--make-section sources))
       (with-current-buffer (nael-infoview--view-buffer view)
         (let ((inhibit-read-only t))
           (erase-buffer))))))
+
+(defun nael-infoview--release (name payload)
+  "Release PAYLOAD of a successful response of the source NAME."
+  (when-let* ((release (nael-infoview-source-release
+                        (nael-infoview--source name))))
+    (with-demoted-errors "Error releasing an info-view payload: %S"
+      (funcall release payload))))
+
+(defun nael-infoview--release-section (section)
+  "Release the payload that SECTION's content was rendered from."
+  (when-let* ((payload (nael-infoview--section-payload section)))
+    (setf (nael-infoview--section-payload section) nil)
+    (nael-infoview--release (nael-infoview--section-source section)
+                            payload)))
 
 (defun nael-infoview--abort (section)
   "Cancel SECTION's timer and in-flight request; outdate its responses."
@@ -287,6 +313,7 @@ Does nothing if VIEW already has exactly these sources."
   "Release what the view of the current buffer holds."
   (when-let* ((view nael-infoview--view))
     (mapc #'nael-infoview--abort (nael-infoview--view-sections view))
+    (mapc #'nael-infoview--release-section (nael-infoview--view-sections view))
     (dolist (timer (list (nael-infoview--view-dim-timer view)
                          (nael-infoview--view-refresh-timer view)))
       (when timer (cancel-timer timer)))
@@ -381,43 +408,58 @@ If IMMEDIATELY, request without waiting for the sources' delays."
 (defun nael-infoview--receive (view section gen status payload)
   "Record the response of SECTION's request number GEN for VIEW.
 STATUS and PAYLOAD are as passed to a source's DONE.  Responses of
-outdated requests are ignored."
-  (when (and (nael-infoview--live-p view)
-             (eql gen (nael-infoview--section-gen section)))
-    (let ((source (nael-infoview--source
-                   (nael-infoview--section-source section))))
-      (setf (nael-infoview--section-cancel section) nil
-            (nael-infoview--section-pending section) nil)
-      (if (not (eq status 'ok))
-          (setf (nael-infoview--section-status section) 'error
-                (nael-infoview--section-note section)
-                (nael-infoview--error-note status payload))
-        (condition-case err
-            (let* ((keyfn (nael-infoview-source-key source))
-                   (key (and keyfn (funcall keyfn payload)))
-                   (content
-                    (if (and key
-                             (eq (nael-infoview--section-status section) 'ok)
-                             (equal key (nael-infoview--section-key section)))
-                        (nael-infoview--section-content section)
-                      (funcall (nael-infoview-source-render source) payload))))
-              (if content
-                  (setf (nael-infoview--section-status section) 'ok
-                        (nael-infoview--section-content section) content
-                        (nael-infoview--section-key section) key
-                        (nael-infoview--section-note section) nil)
-                (setf (nael-infoview--section-status section) 'empty
-                      (nael-infoview--section-note section)
-                      (if-let* ((describe
-                                 (nael-infoview-source-describe-empty source)))
-                          (funcall describe payload)
-                        "none here"))))
-          (error
-           (setf (nael-infoview--section-status section) 'error
-                 (nael-infoview--section-note section)
-                 (nael-infoview--error-note 'error
-                                            (error-message-string err))))))
-      (nael-infoview--redraw view))))
+outdated requests are ignored.  A successful PAYLOAD that does not
+end up as SECTION's `payload' is released."
+  (let ((name (nael-infoview--section-source section)))
+    (if (not (and (nael-infoview--live-p view)
+                  (eql gen (nael-infoview--section-gen section))))
+        (when (eq status 'ok)
+          (nael-infoview--release name payload))
+      (let ((source (nael-infoview--source name)))
+        (setf (nael-infoview--section-cancel section) nil
+              (nael-infoview--section-pending section) nil)
+        (if (not (eq status 'ok))
+            (setf (nael-infoview--section-status section) 'error
+                  (nael-infoview--section-note section)
+                  (nael-infoview--error-note status payload))
+          (condition-case err
+              (let* ((keyfn (nael-infoview-source-key source))
+                     (key (and keyfn (funcall keyfn payload)))
+                     (reuse (and key
+                                 (eq (nael-infoview--section-status section)
+                                     'ok)
+                                 (equal key
+                                        (nael-infoview--section-key section))))
+                     (content
+                      (if reuse
+                          (nael-infoview--section-content section)
+                        (funcall (nael-infoview-source-render source)
+                                 payload))))
+                (cond
+                 ((and content (not reuse))
+                  (nael-infoview--release-section section)
+                  (setf (nael-infoview--section-payload section) payload))
+                 ;; The previous payload stays: its body is still shown.
+                 (t (nael-infoview--release name payload)))
+                (if content
+                    (setf (nael-infoview--section-status section) 'ok
+                          (nael-infoview--section-content section) content
+                          (nael-infoview--section-key section) key
+                          (nael-infoview--section-note section) nil)
+                  (setf (nael-infoview--section-status section) 'empty
+                        (nael-infoview--section-note section)
+                        (if-let* ((describe
+                                   (nael-infoview-source-describe-empty
+                                    source)))
+                            (funcall describe payload)
+                          "none here"))))
+            (error
+             (nael-infoview--release name payload)
+             (setf (nael-infoview--section-status section) 'error
+                   (nael-infoview--section-note section)
+                   (nael-infoview--error-note 'error
+                                              (error-message-string err))))))
+        (nael-infoview--redraw view)))))
 
 ;;;; Drawing
 
@@ -750,7 +792,12 @@ at that view's location."
              (equal (nael-infoview--view-sources template)
                     (nael-infoview--view-sources view))
              (not (cl-some #'nael-infoview--section-pending
-                           (nael-infoview--view-sections template))))
+                           (nael-infoview--view-sections template)))
+             (cl-every (lambda (name)
+                         (let ((source (nael-infoview--source name)))
+                           (or (nael-infoview-source-retain source)
+                               (not (nael-infoview-source-release source)))))
+                       (nael-infoview--view-sources view)))
         ;; Already fresh for this location: copy instead of asking again.
         (setf (nael-infoview--view-sections view)
               (mapcar (lambda (section)
@@ -758,6 +805,13 @@ at that view's location."
                           (setf (nael-infoview--section-timer copy) nil
                                 (nael-infoview--section-cancel copy) nil
                                 (nael-infoview--section-drawn copy) nil)
+                          (when-let* ((payload
+                                       (nael-infoview--section-payload copy))
+                                      (retain (nael-infoview-source-retain
+                                               (nael-infoview--source
+                                                (nael-infoview--section-source
+                                                 copy)))))
+                            (funcall retain payload))
                           copy))
                       (nael-infoview--view-sections template)))
       (nael-infoview--schedule-all view t))

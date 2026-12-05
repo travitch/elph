@@ -19,7 +19,8 @@
 ;; the Lean LSP server; and it teaches ElDoc how to display this
 ;; information.  Lean's `$/lean/fileProgress' notifications are
 ;; handled by a method of `nael-eglot-server' and displayed by
-;; `nael-progress'.
+;; `nael-progress'.  Lean's remote procedure calls, which the info
+;; view uses, go through the transport registered with `nael-rpc'.
 
 ;;; Code:
 
@@ -28,6 +29,7 @@
 
 (require 'nael)
 (require 'nael-progress)
+(require 'nael-rpc)
 
 (defgroup nael-eglot nil
   "`eglot' and `eldoc' configured for `nael-mode'."
@@ -205,27 +207,55 @@ Extra.html#Lean.Lsp.PlainTermGoal"
                         cb #'plist-get #'eglot--format-markup))
   t)
 
-(defun nael-eglot-infoview-request (method done)
-  "Request Lean's METHOD at point for `nael-infoview'.
+;;;; Lean's RPC protocol
 
-Call DONE with `ok' and the result, `error' and the error object, or
-`timeout'.  Return a function that cancels the request with
-`$/cancelRequest'.  There is no timeout: Lean answers requests at
-positions it has not elaborated yet once it has, and superseded
-requests are cancelled by the info view."
-  (let ((server (eglot--current-server-or-lose)))
-    ;; Changes are sent to the server on an idle timer; make sure the
-    ;; position refers to the text the server knows.
-    (eglot--signal-textDocument/didChange)
-    (let ((id (car (jsonrpc-async-request
-                    server method (eglot--TextDocumentPositionParams)
-                    :success-fn (lambda (result) (funcall done 'ok result))
-                    :error-fn (lambda (error) (funcall done 'error error))
-                    :timeout-fn (lambda () (funcall done 'timeout nil))
-                    :timeout nil))))
-      (lambda ()
-        (when (jsonrpc-running-p server)
-          (jsonrpc-notify server :$/cancelRequest (list :id id)))))))
+(defun nael-eglot--rpc-connection ()
+  "Return the Eglot server managing the current buffer, or nil."
+  (and (eglot-managed-p) (eglot-current-server)))
+
+(defun nael-eglot--rpc-position-params ()
+  "Return the TextDocumentPositionParams of point, after syncing changes."
+  ;; Changes are sent to the server on an idle timer; make sure the
+  ;; position refers to the text the server knows.
+  (eglot--signal-textDocument/didChange)
+  (eglot--TextDocumentPositionParams))
+
+(defun nael-eglot--rpc-request (server method params success error)
+  "Send the request METHOD with PARAMS to SERVER; return a canceller.
+Call SUCCESS with the result or ERROR with the error object.  There is
+no timeout: Lean answers requests at positions it has not elaborated
+yet once it has."
+  (let ((id (car (jsonrpc-async-request
+                  server method params
+                  :success-fn success
+                  :error-fn error
+                  :timeout nil))))
+    (lambda ()
+      (when (jsonrpc-running-p server)
+        (jsonrpc-notify server :$/cancelRequest (list :id id))))))
+
+(defun nael-eglot--rpc-notify (server method params)
+  "Send the notification METHOD with PARAMS to SERVER, if it runs."
+  (when (jsonrpc-running-p server)
+    (jsonrpc-notify server method params)))
+
+(nael-rpc-register-transport
+ (nael-rpc-make-transport
+  :name 'eglot
+  :connection #'nael-eglot--rpc-connection
+  :live-p #'jsonrpc-running-p
+  :position-params #'nael-eglot--rpc-position-params
+  :request #'nael-eglot--rpc-request
+  :notify #'nael-eglot--rpc-notify))
+
+(defun nael-eglot--rpc-when-managed ()
+  "Drop the RPC sessions of the current buffer once Eglot stops managing it.
+Meant for `eglot-managed-mode-hook', which also runs when the server
+shuts down."
+  (unless (eglot-managed-p)
+    (nael-rpc-drop-buffer)))
+
+(add-hook 'eglot-managed-mode-hook #'nael-eglot--rpc-when-managed)
 
 (defvar nael-infoview-mode)
 

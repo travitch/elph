@@ -2,3 +2,4 @@
 **/*-pkg.el
 **/*.elc
 **/*.eln
+.eask/
