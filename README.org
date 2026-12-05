@@ -33,7 +33,7 @@ Language Server Protocol (LSP):
 
 Info view (tactic state and expected type):
 
-- The info view turns on by itself once Eglot or lsp-mode manages the buffer.  The window =*nael-info*= follows point: it shows the tactic state where there is one and the expected type where there is none.
+- The info view turns on by itself once Eglot or lsp-mode manages the buffer, but stays hidden until you display it with =C-c C-t= or =C-c C-v=.  The window =*nael-info*= follows point: it shows the tactic state where there is one and the expected type where there is none.
 - =C-c C-v= (~nael-infoview-display~) displays the info view, turning it on in the current buffer if necessary.
 - =C-c C-t= (~nael-infoview-toggle~) hides every displayed info view, following and pinned alike, and when none is displayed, shows the following view again together with the pinned views it hid.  A hidden following view sends no requests to the server.
 - =C-c C-p= (~nael-infoview-pin~) pins the info view at its current location, so that you can move elsewhere — to read a lemma, say — while the goal stays in view.  A pinned view still updates when you edit the buffer.  Press =C-c C-p= again for a new view that follows point.
@@ -121,6 +121,8 @@ Both options are marked safe for file- and directory-local variables, so a proje
 ** Info view
 
 ~nael-prepare-infoview~, =t= by default, turns ~nael-infoview-mode~ on whenever Eglot or lsp-mode starts managing a Nael buffer, and off when it stops.  While the mode is on, ElDoc no longer shows the tactic state and expected type; it keeps showing everything else.  Set the option to =nil= to have ElDoc show goals as in previous versions; =C-c C-v= then still turns on the info view for one buffer.
+
+~nael-infoview-auto-display~, =nil= by default, decides whether turning on ~nael-infoview-mode~ also displays the following view.  Set it to =t= to have the info view appear as soon as the language server starts.
 
 ~nael-infoview-display-buffer-action~ decides where the following view appears: by default in a side window on the right whose width is fixed, so that the window does not change size as goals grow and shrink.  ~nael-infoview-pinned-display-buffer-action~ does the same for pinned views, each of which gets a window of its own.  For example, to show the following view below the code instead:
 

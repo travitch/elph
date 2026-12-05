@@ -72,8 +72,9 @@ Responses usually arrive sooner, so the common case never flickers."
   :type 'number
   :group 'nael-infoview)
 
-(defcustom nael-infoview-auto-display t
-  "Whether enabling `nael-infoview-mode' displays the following view."
+(defcustom nael-infoview-auto-display nil
+  "Whether enabling `nael-infoview-mode' displays the following view.
+If nil, display it with `nael-infoview-toggle' or `nael-infoview-display'."
   :type 'boolean
   :group 'nael-infoview)
 
