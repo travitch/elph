@@ -36,6 +36,10 @@ Info view (tactic state and expected type):
 - Inside an info view, =p= pins or unpins, =P= opens a pinned copy, =u= makes a pinned view follow point again, =RET= jumps to the view's location, =g= re-queries the language server and =q= closes the window.
 - Content that no longer describes the location — while Lean is still answering, or where there is no tactic state — stays in place, dimmed, instead of disappearing.
 
+Elaboration progress:
+
+- While the Lean server elaborates the buffer, the mode line shows how much of it is done, e.g. =Lean:42%=, the lines not yet elaborated are shaded, and on graphical frames a bar in the left fringe marks them.  Everything disappears once the whole buffer has been elaborated.  If elaboration stops due to a fatal error — an import that cannot be found, say, or a crashed worker — the mode line shows =Lean:fatal error= and the affected lines are shaded in red instead.
+
 Abbreviations:
 
 - =C-c C-a= (~abbrev-mode~) enables abbreviations.
@@ -132,6 +136,20 @@ A window above or below others is resized per ~nael-infoview-window-resize~: by 
 ~nael-infoview-dim-delay~, 0.3 seconds by default, is how long a section may wait for the language server before it is dimmed as outdated.
 
 The info view is not specific to Lean: each section comes from a /source/ registered with ~nael-infoview-define-source~, and ~nael-infoview-sources-alist~ maps major modes to the sources they show.
+
+** Elaboration progress
+
+Nael displays the =$/lean/fileProgress= notifications of the Lean server, with Eglot as well as with lsp-mode.  Each of the three displays can be turned off: ~nael-progress-show-mode-line~, ~nael-progress-show-shading~ and ~nael-progress-show-fringe~, all =t= by default.  The fringe bar is only shown on graphical frames.
+
+The percentage in the mode line is the share of the buffer, by characters, before the first line that is still being elaborated; it stays below 100% until the server reports that it is done.  The indicator is the variable ~nael-progress-mode-line-string~, which Nael adds to ~mode-line-misc-info~; if your mode line does not show that, add the variable to your mode line yourself.
+
+The shading uses the faces ~nael-progress-processing~ and ~nael-progress-fatal-error~, which only set a background, so that the highlighting stays readable; the fringe bar uses ~nael-progress-fringe~ and ~nael-progress-fringe-fatal-error~, the mode line ~nael-progress-mode-line~ and ~nael-progress-mode-line-fatal-error~.  For example:
+
+#+begin_src emacs-lisp
+(set-face-background 'nael-progress-processing "#eef3fa")
+#+end_src
+
+The Lean server reports progress many times per second; ~nael-progress-delay~, 0.1 seconds by default, is how long Nael waits before displaying the latest report, so that a burst of reports is displayed only once.
 
 ** Abbreviations
 
@@ -239,6 +257,7 @@ Since version 30 from 2025, Emacs' popular ~use-package~ macro supports a =:vc= 
 - New: An info view for the tactic state and the expected type at point, replacing ElDoc for this purpose; see the /Info view/ sections of the /Usage/ and /Configuration/ chapters.  It updates about 0.1 seconds after point comes to rest instead of ElDoc's 0.5 seconds, never displays a goal for a position point has already left, keeps its size, and can be pinned to a location with =C-c C-p=.  Set ~nael-prepare-infoview~ to =nil= to keep using ElDoc.
 - New key bindings in ~nael-mode-map~: =C-c C-p= (~nael-infoview-pin~), =C-c M-p= (~nael-infoview-pin-copy~) and =C-c C-v= (~nael-infoview-display~).
 - Requests for the tactic state and the expected type that ElDoc issues are now cancelled when superseded, and their answers are dropped when point has moved on.
+- New: While the Lean server elaborates a buffer, its progress is shown in the mode line, the lines not yet elaborated are shaded, and a bar marks them in the fringe; see the /Elaboration progress/ sections of the /Usage/ and /Configuration/ chapters.
 - Fixed: After ~eglot-shutdown~, moving point in a Nael buffer no longer reports “No current JSON-RPC connection”.
 
 ** Version 0.9.0 from 2026-10-07

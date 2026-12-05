@@ -17,7 +17,9 @@
 ;; called, it teaches Eglot about some LSP requests information (such
 ;; as information about the proof goals at point) that are special to
 ;; the Lean LSP server; and it teaches ElDoc how to display this
-;; information.
+;; information.  Lean's `$/lean/fileProgress' notifications are
+;; handled by a method of `nael-eglot-server' and displayed by
+;; `nael-progress'.
 
 ;;; Code:
 
@@ -25,6 +27,7 @@
 (require 'treesit)
 
 (require 'nael)
+(require 'nael-progress)
 
 (defgroup nael-eglot nil
   "`eglot' and `eldoc' configured for `nael-mode'."
@@ -277,6 +280,33 @@ capabilities below.")
   ;; to be filtered out before they reach Flymake.
   (append (cl-call-next-method server)
           (list :lean (list :rpcWireFormat "v1"))))
+
+(defun nael-eglot--progress-when-managed ()
+  "Remove the display of Lean's progress once Eglot stops managing.
+Meant for the buffer-local `eglot-managed-mode-hook', which also runs
+when the server shuts down or the buffer is killed."
+  (unless (eglot-managed-p)
+    (nael-progress-clear)
+    (remove-hook 'eglot-managed-mode-hook
+                 #'nael-eglot--progress-when-managed t)))
+
+(cl-defmethod eglot-handle-notification
+  ((server nael-eglot-server) (_method (eql $/lean/fileProgress))
+   &key textDocument processing &allow-other-keys)
+  "Display the ranges of a document that SERVER is still PROCESSING.
+TEXTDOCUMENT identifies the document and its version; reports for a
+version older than the buffer's are ignored, since the buffer has
+changed and a newer report is due.  See `nael-progress-update'."
+  (when-let* ((uri (plist-get textDocument :uri))
+              (path (expand-file-name (eglot-uri-to-path uri)))
+              (buffer (eglot--find-buffer-visiting server path)))
+    (with-current-buffer buffer
+      (let ((version (plist-get textDocument :version)))
+        (unless (and (integerp version) (< version eglot--docver))
+          (add-hook 'eglot-managed-mode-hook
+                    #'nael-eglot--progress-when-managed nil t)
+          (nael-progress-update
+           buffer (nael-progress-ranges-from-lsp processing)))))))
 
 ;; The initialization option `hasWidgets' is deliberately not sent:
 ;; with it, Lean renders each trace node of a diagnostic's message

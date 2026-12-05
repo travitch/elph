@@ -25,6 +25,7 @@
 
 (require 'nael)
 (require 'nael-eglot)
+(require 'nael-progress)
 
 (defgroup nael-lsp nil
   "`lsp-mode' configured for `nael-mode'."
@@ -41,11 +42,46 @@
 (add-to-list 'lsp-language-id-configuration
              (cons 'nael-mode "nael"))
 
+(defvar lsp--cur-version)
+
+(defun nael-lsp--progress-when-managed ()
+  "Remove the display of Lean's progress once lsp-mode stops managing.
+Meant for the buffer-local `lsp-managed-mode-hook'."
+  (unless (bound-and-true-p lsp-managed-mode)
+    (nael-progress-clear)
+    (remove-hook 'lsp-managed-mode-hook
+                 #'nael-lsp--progress-when-managed t)))
+
+(defun nael-lsp--file-progress (_workspace params)
+  "Handle Lean's `$/lean/fileProgress' notification with PARAMS.
+Reports for a version older than the buffer's are ignored, since the
+buffer has changed and a newer report is due.  See
+`nael-progress-update'."
+  (when-let* ((document (lsp-get params :textDocument))
+              (uri (lsp-get document :uri))
+              (buffer (find-buffer-visiting (lsp--uri-to-path uri))))
+    (with-current-buffer buffer
+      (let ((version (lsp-get document :version)))
+        (when (and (bound-and-true-p lsp-managed-mode)
+                   (not (and (integerp version)
+                             (boundp 'lsp--cur-version)
+                             (integerp lsp--cur-version)
+                             (< version lsp--cur-version))))
+          (add-hook 'lsp-managed-mode-hook
+                    #'nael-lsp--progress-when-managed nil t)
+          (nael-progress-update
+           buffer (nael-progress-ranges-from-lsp
+                   (lsp-get params :processing))))))))
+
 (lsp-register-client
  (make-lsp-client
   :language-id "nael"
   :major-modes '(nael-mode)
   :new-connection (lsp-stdio-connection '("lake" "serve"))
+  :notification-handlers
+  (let ((handlers (make-hash-table :test #'equal)))
+    (puthash "$/lean/fileProgress" #'nael-lsp--file-progress handlers)
+    handlers)
   :semantic-tokens-faces-overrides
   '(:types (("leanSorryLike" . font-lock-warning-face)))
   :server-id 'nael))
