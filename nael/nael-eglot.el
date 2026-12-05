@@ -260,18 +260,54 @@ for any output."
   (setq-local eglot-sync-connect
               nil))
 
+(defclass nael-eglot-server (eglot-lsp-server) ()
+  "Eglot connection to a Lean language server.
+
+Eglot represents the connection to the server of `nael-mode' buffers
+by an instance of this class, so that methods specialized on it can
+implement the Lean-specific extensions of LSP, such as the client
+capabilities below.")
+
+(cl-defmethod eglot-client-capabilities ((server nael-eglot-server))
+  "Announce Lean-specific capabilities in addition to Eglot's for SERVER."
+  ;; Not `incrementalDiagnosticSupport': Eglot's handler of
+  ;; `textDocument/publishDiagnostics' replaces a document's
+  ;; diagnostics instead of appending to them.  Not
+  ;; `silentDiagnosticSupport' either: silent diagnostics would have
+  ;; to be filtered out before they reach Flymake.
+  (append (cl-call-next-method server)
+          (list :lean (list :rpcWireFormat "v1"))))
+
+;; The initialization option `hasWidgets' is deliberately not sent:
+;; with it, Lean renders each trace node of a diagnostic's message
+;; as the mere placeholder "(trace)" in `textDocument/publishDiagnostics',
+;; which is what Eglot shows, since widget clients are expected to
+;; fetch the interactive message instead.
+
 (defcustom nael-eglot-contact (list "lake" "serve")
   "Contact for Eglot server program for `nael-mode'.
 
-See `eglot-server-programs' for requirements of CONTACT."
+See `eglot-server-programs' for requirements of CONTACT.  Unless
+CONTACT itself names a class, Eglot represents the connection by an
+instance of `nael-eglot-server'."
   :type '(choice (repeat :tag "(PROGRAM [ARGS...])" string)
                  (sexp :tag "Other"))
   :group 'nael-eglot)
 
+(defun nael-eglot-server-program (&optional _interactive _project)
+  "Return the contact for `eglot-server-programs' for `nael-mode'.
+
+This is `nael-eglot-contact' marked to be represented by an instance
+of `nael-eglot-server', unless it already names a class."
+  (let ((contact nael-eglot-contact))
+    (if (and (consp contact)
+             (symbolp (car contact))
+             (not (keywordp (car contact))))
+        contact
+      (cons 'nael-eglot-server contact))))
+
 (add-to-list 'eglot-server-programs
-             (cons 'nael-mode
-                   (lambda (&optional _interactive _project)
-                     nael-eglot-contact)))
+             (cons 'nael-mode #'nael-eglot-server-program))
 
 (provide 'nael-eglot)
 
