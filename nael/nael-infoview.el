@@ -54,7 +54,7 @@
   :group 'nael-infoview)
 
 (defcustom nael-infoview-sources-alist
-  '((nael-mode lean-goal lean-term-goal lean-messages))
+  '((nael-mode lean-goal lean-term-goal lean-messages lean-hover))
   "Alist mapping major modes to the sources shown for their buffers.
 Each element is (MODE SOURCE...).  A buffer uses the first element
 whose MODE it is derived from."
@@ -246,6 +246,41 @@ Return NAME."
               (buffer (marker-buffer marker)))
     (and (buffer-live-p buffer) buffer)))
 
+(defun nael-infoview-following-visible-p (&optional buffer)
+  "Return non-nil if the following view is displayed in some window.
+Any window on any frame counts, as for the rest of the info view.  If
+BUFFER is non-nil, the view must also be located in BUFFER, that is,
+show the state at point there."
+  (let ((view nael-infoview--following))
+    (and (nael-infoview--visible-p view)
+         (or (null buffer)
+             (eq (nael-infoview--location-buffer view) buffer)))))
+
+(defvar nael-infoview-following-visibility-functions nil
+  "Functions called when the following view is shown or hidden.
+Each is called with one argument, non-nil if the view is now visible
+in the sense of `nael-infoview-following-visible-p'.  This is noticed
+when window buffers change (at the next redisplay), after the
+info-view commands, after commands in source buffers, and when the
+view is killed or pinned.")
+
+(defvar nael-infoview--following-shown nil
+  "Whether the following view was visible when last checked.")
+
+(defun nael-infoview--check-visibility (&rest _)
+  "Run `nael-infoview-following-visibility-functions' on a change.
+Also meant for `window-buffer-change-functions', hence the ignored
+arguments."
+  (let ((shown (and (nael-infoview-following-visible-p) t)))
+    (unless (eq shown nael-infoview--following-shown)
+      (setq nael-infoview--following-shown shown)
+      (with-demoted-errors
+          "Error in `nael-infoview-following-visibility-functions': %S"
+        (run-hook-with-args 'nael-infoview-following-visibility-functions
+                            shown)))))
+
+(add-hook 'window-buffer-change-functions #'nael-infoview--check-visibility)
+
 (defun nael-infoview--describe-location (view)
   "Return VIEW's location as FILE:LINE:COL, or nil."
   (when-let* ((buffer (nael-infoview--location-buffer view)))
@@ -329,7 +364,8 @@ Does nothing if VIEW already has exactly these sources."
     (when-let* ((marker (nael-infoview--view-marker view)))
       (set-marker marker nil))
     (if (eq view nael-infoview--following)
-        (setq nael-infoview--following nil)
+        (progn (setq nael-infoview--following nil)
+               (nael-infoview--check-visibility))
       (setq nael-infoview--pinned (delq view nael-infoview--pinned)))))
 
 (defun nael-infoview--following-view ()
@@ -690,7 +726,8 @@ fold.  Return non-nil on success, nil if BEG..END is not in a body."
                          (= (nael-infoview--view-marker view) (point))
                          (eql (nael-infoview--view-tick view)
                               (buffer-chars-modified-tick)))))
-      (nael-infoview--relocate view (current-buffer) (point)))))
+      (nael-infoview--relocate view (current-buffer) (point))))
+  (nael-infoview--check-visibility))
 
 (defun nael-infoview--after-change (&rest _)
   "Schedule a refresh of the pinned views located in this buffer."
@@ -803,7 +840,8 @@ first if needed."
     (display-buffer (nael-infoview--view-buffer view)
                     nael-infoview-display-buffer-action)
     (nael-infoview--relocate view buffer (nael-infoview--source-point buffer))
-    (nael-infoview--schedule-all view t)))
+    (nael-infoview--schedule-all view t)
+    (nael-infoview--check-visibility)))
 
 (defvar nael-infoview--hidden-pinned nil
   "The pinned views that `nael-infoview-toggle' last hid.")
@@ -824,7 +862,8 @@ brought up to date with point, and the pinned views that were hidden."
           (dolist (view shown)
             (dolist (window (get-buffer-window-list
                              (nael-infoview--view-buffer view) nil t))
-              (quit-restore-window window))))
+              (quit-restore-window window)))
+          (nael-infoview--check-visibility))
       (nael-infoview-display)
       (dolist (view (reverse nael-infoview--hidden-pinned))
         (when (and (nael-infoview--live-p view)
@@ -845,6 +884,7 @@ longer changes it, while edits to its buffer update it.  Use
       (setf (nael-infoview--view-following view) nil)
       (setq nael-infoview--following nil)
       (push view nael-infoview--pinned)
+      (nael-infoview--check-visibility)
       (nael-infoview--vacate-slot (nael-infoview--view-buffer view))
       (with-current-buffer (nael-infoview--view-buffer view)
         (rename-buffer (format "*nael-info: %s*"
@@ -934,7 +974,8 @@ If there already is a following view, close this one and show that."
                               buffer)))
           (nael-infoview--relocate view buffer
                                    (nael-infoview--source-point buffer))
-          (nael-infoview--schedule-all view t)))))))
+          (nael-infoview--schedule-all view t))
+        (nael-infoview--check-visibility))))))
 
 (defun nael-infoview-refresh ()
   "Re-query every section of the current view now."

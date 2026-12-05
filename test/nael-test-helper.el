@@ -17,6 +17,16 @@
 (add-to-list 'load-path nael-test-directory)
 (add-to-list 'load-path (expand-file-name "../nael" nael-test-directory))
 
+;; Eask runs the tests with its own `user-emacs-directory', where
+;; `treesit' would not find the grammars that the user installed.
+(with-eval-after-load 'treesit
+  (dolist (dir (list "~/.emacs.d/tree-sitter"
+                     (expand-file-name "emacs/tree-sitter"
+                                       (or (getenv "XDG_CONFIG_HOME")
+                                           "~/.config"))))
+    (when (file-directory-p dir)
+      (add-to-list 'treesit-extra-load-path (expand-file-name dir) t))))
+
 (require 'ert)
 (require 'cl-lib)
 (require 'seq)

@@ -218,7 +218,8 @@ Call SUCCESS with the result or ERROR with the error object."
   :live-p #'nael-lsp--rpc-live-p
   :position-params #'nael-lsp--rpc-position-params
   :request #'nael-lsp--rpc-request
-  :notify #'nael-lsp--rpc-notify))
+  :notify #'nael-lsp--rpc-notify
+  :supports-p (lambda (_workspace method) (lsp-feature? method))))
 
 (defun nael-lsp--rpc-when-managed ()
   "Drop the RPC sessions of the buffer once lsp-mode stops managing it.

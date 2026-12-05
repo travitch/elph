@@ -16,12 +16,18 @@
 ;; - `lean-messages': the diagnostics on the line of point, from
 ;;   `Lean.Widget.getInteractiveDiagnostics', with expandable traces
 ;;   (`nael-infoview-lean-toggle-trace').  The section is refreshed
-;;   whenever the server publishes diagnostics for the buffer.
+;;   whenever the server publishes diagnostics for the buffer;
+;; - `lean-hover': the full hover information, from LSP's
+;;   `textDocument/hover', its markdown rendered by a markdown mode.
 ;;
 ;; Calls go through `nael-rpc', whose transports are Eglot
 ;; (`nael-eglot') and lsp-mode (`nael-lsp').  While `nael-infoview-mode'
 ;; is on, Nael's ElDoc goal functions are disabled, so that ElDoc only
-;; shows the rest (hover, signatures, diagnostics).
+;; shows the rest (hover, signatures, diagnostics).  Hover is shown by
+;; ElDoc only while the info view does not show it: the LSP client's
+;; hover function in `eldoc-documentation-functions' is replaced by a
+;; wrapper that calls it unless the following view, with a Hover
+;; section, is visible (see `nael-infoview-lean-hover-shown-p').
 ;;
 ;; The goals are rendered from the server's structure, not from text:
 ;; each goal is its case label, its hypotheses and its target after the
@@ -38,13 +44,18 @@
 (require 'cl-lib)
 (require 'compile)
 (require 'diff-mode)
+(require 'eldoc)
 (require 'seq)
+(require 'subr-x)
 
 (require 'nael)
 (require 'nael-infoview)
 (require 'nael-rpc)
 
 (declare-function eglot-managed-p "eglot" ())
+(declare-function eglot-hover-eldoc-function "eglot" (cb &rest _))
+(declare-function lsp-eldoc-function "lsp-mode" (cb &rest _))
+(declare-function nael-eglot-eldoc-fontify "nael-eglot" (string))
 (declare-function nael-eglot-configure-when-managed "nael-eglot" ())
 (declare-function nael-eglot-eldoc-goal "nael-eglot" (cb &rest _))
 (declare-function nael-eglot-eldoc-term-goal "nael-eglot" (cb &rest _))
@@ -78,6 +89,34 @@ The innermost subexpression of a goal that the server tagged, which
 is what hovering or jumping to a definition from there would be about,
 is shown in the face `nael-infoview-lean-subexpr-highlight'."
   :type 'boolean
+  :group 'nael-infoview-lean)
+
+(defcustom nael-infoview-lean-hover t
+  "Whether the info view shows hover information in a Hover section.
+If non-nil, the following view shows the full hover information at
+point, from LSP's `textDocument/hover', and while it is visible ElDoc
+does not show hover in the echo area; while it is not, ElDoc shows
+hover as usual.  If nil, there is no Hover section and ElDoc always
+shows hover.  The section is shown where the info view's sources
+include `lean-hover', see `nael-infoview-sources-alist'."
+  :type 'boolean
+  :group 'nael-infoview-lean)
+
+(defcustom nael-infoview-lean-hover-markdown-mode 'auto
+  "Major mode that renders the markdown of the Hover section.
+If `auto', use `markdown-ts-view-mode' if it and the tree-sitter
+grammars `markdown' and `markdown-inline' are available, else
+`gfm-view-mode' if the markdown-mode package is installed, else show
+the markdown as plain text without the fences of code blocks.  If one
+of those two modes, use it if available, else plain text.  If nil,
+always plain text.  Any other major mode is used as it is.  Either
+way, ```lean code blocks are fontified by `nael-mode' if the Lean
+grammar is installed."
+  :type '(choice (const :tag "Best available" auto)
+                 (const :tag "markdown-ts-view-mode" markdown-ts-view-mode)
+                 (const :tag "gfm-view-mode (markdown-mode)" gfm-view-mode)
+                 (const :tag "Plain text" nil)
+                 (function :tag "Other major mode"))
   :group 'nael-infoview-lean)
 
 ;;;; Faces
@@ -572,6 +611,221 @@ whose line it is about."
     (when diagnostics
       (nael-infoview-lean-render-messages diagnostics result))))
 
+;;;; Rendering hover
+
+;; The contents of an LSP Hover are a MarkupContent ({kind, value},
+;; markdown or plaintext), a MarkedString (a markdown string, or
+;; {language, value}), or an array of MarkedStrings.  Lean sends
+;; markdown: the signature in a ```lean code block, then the docstring.
+;; Markdown is rendered by a markdown major mode, see
+;; `nael-infoview-lean-hover-markdown-mode': `markdown-ts-view-mode'
+;; (built into Emacs 31) if its grammars are installed, else
+;; `gfm-view-mode' of the markdown-mode package, else the plain
+;; fallback `nael-infoview-lean-format-hover-plain'.  The modes fontify
+;; ```lean blocks with `nael-mode' if the Lean grammar is installed;
+;; the fallback does so with Nael's font-lock rules.  Only the visible
+;; text is kept, so hidden markup such as fences is not copied along.
+
+(defun nael-infoview-lean--hover-empty-p (contents)
+  "Return non-nil if CONTENTS, those of an LSP Hover, show nothing."
+  (cond ((stringp contents) (string-blank-p contents))
+        ((vectorp contents)
+         (seq-every-p #'nael-infoview-lean--hover-empty-p contents))
+        ((and (consp contents) (keywordp (car contents)))
+         (let ((value (plist-get contents :value)))
+           (or (not (stringp value)) (string-blank-p value))))
+        (t t)))
+
+(defconst nael-infoview-lean--code-block-regexp
+  (rx bol "```" (* blank) (group (* (not (any "`\n")))) "\n"
+      (group (*? (* nonl) "\n"))
+      "```" (* blank) eol)
+  "Regexp matching a fenced code block: group 1 is its language, group 2
+its code with the final newline.")
+
+(defun nael-infoview-lean--fontify-lean (code)
+  "Return CODE, a string of Lean, fontified by Nael if possible."
+  (if (fboundp 'nael-eglot-eldoc-fontify)
+      (nael-eglot-eldoc-fontify code)
+    code))
+
+(defun nael-infoview-lean--code-blocks (string &optional strip)
+  "Return STRING with the code of its ```lean blocks fontified.
+The faces of Nael's font-lock rules are added before those already
+there, such as markdown's.  The fences may be invisible, as Eglot's
+formatter leaves them.  If STRIP, remove the fences of every code
+block, leaving their code."
+  (let ((string (copy-sequence string))
+        (start 0)
+        (parts nil))
+    (while (string-match nael-infoview-lean--code-block-regexp string start)
+      (let* ((beg (match-beginning 0))
+             (end (match-end 0))
+             (code-beg (match-beginning 2))
+             (code-end (max code-beg (1- (match-end 2))))
+             (lang (downcase (string-trim (match-string 1 string)))))
+        (when (and (member lang '("lean" "lean4")) (< code-beg code-end))
+          (let ((fontified (nael-infoview-lean--fontify-lean
+                            (substring-no-properties string code-beg
+                                                     code-end)))
+                (pos 0))
+            (while (< pos (length fontified))
+              (let ((next (next-single-property-change pos 'face fontified
+                                                       (length fontified)))
+                    (face (get-text-property pos 'face fontified)))
+                (when face
+                  (add-face-text-property (+ code-beg pos) (+ code-beg next)
+                                          face nil string))
+                (setq pos next)))))
+        (when strip
+          (push (substring string start beg) parts)
+          (push (substring string code-beg code-end) parts))
+        (setq start end)))
+    (if strip
+        (apply #'concat (nreverse (cons (substring string start) parts)))
+      string)))
+
+(defun nael-infoview-lean--format-markup-plain (markup)
+  "Return MARKUP, an LSP MarkupContent or MarkedString, as plain text.
+Markdown is shown as it is, but for the fences of code blocks."
+  (cond
+   ((stringp markup) (nael-infoview-lean--code-blocks markup t))
+   ((plist-get markup :language)
+    (nael-infoview-lean--code-blocks
+     (format "```%s\n%s\n```" (plist-get markup :language)
+             (or (plist-get markup :value) ""))
+     t))
+   ((equal (plist-get markup :kind) "plaintext")
+    (or (plist-get markup :value) ""))
+   (t (nael-infoview-lean--code-blocks (or (plist-get markup :value) "") t))))
+
+(defun nael-infoview-lean-format-hover-plain (contents)
+  "Return CONTENTS, those of an LSP Hover, as plain text.
+This is the fallback of `nael-infoview-lean-format-hover' without
+Eglot's formatter: the server's text, line breaks included, without
+the fences of code blocks, the code of ```lean blocks fontified."
+  (mapconcat #'nael-infoview-lean--format-markup-plain
+             (if (vectorp contents) contents (list contents))
+             "\n"))
+
+(defun nael-infoview-lean--markdown-ts-available-p ()
+  "Return non-nil if `markdown-ts-view-mode' and its grammars are available."
+  (and (require 'markdown-ts-mode nil t)
+       (fboundp 'markdown-ts-view-mode)
+       (treesit-available-p)
+       (treesit-ready-p 'markdown t)
+       (treesit-ready-p 'markdown-inline t)))
+
+(defun nael-infoview-lean--markdown-mode-available-p ()
+  "Return non-nil if `gfm-view-mode' of the markdown-mode package is available."
+  (and (require 'markdown-mode nil t)
+       (fboundp 'gfm-view-mode)))
+
+(defun nael-infoview-lean--hover-markdown-mode ()
+  "Return the major mode to render hover markdown with, or nil for none.
+See `nael-infoview-lean-hover-markdown-mode'."
+  (pcase nael-infoview-lean-hover-markdown-mode
+    ('auto (cond ((nael-infoview-lean--markdown-ts-available-p)
+                  'markdown-ts-view-mode)
+                 ((nael-infoview-lean--markdown-mode-available-p)
+                  'gfm-view-mode)))
+    ('markdown-ts-view-mode (and (nael-infoview-lean--markdown-ts-available-p)
+                                 'markdown-ts-view-mode))
+    ('gfm-view-mode (and (nael-infoview-lean--markdown-mode-available-p)
+                         'gfm-view-mode))
+    ((and (pred functionp) mode) mode)))
+
+(defun nael-infoview-lean--lean-code-mode ()
+  "Return the mode for fontifying ```lean blocks in markdown, or nil.
+That is `nael-mode', unless the Lean grammar is not installed, in
+which case the markdown mode's own choice is left alone."
+  (and (fboundp 'nael-mode)
+       (treesit-available-p)
+       (treesit-ready-p 'lean t)
+       'nael-mode))
+
+(defvar markdown-ts-code-block-modes)
+(defvar markdown-code-lang-modes)
+(defvar markdown-fontify-code-blocks-natively)
+
+(defun nael-infoview-lean--visible-string ()
+  "Return the text of the current buffer that is not invisible.
+Keep its faces and display properties, but none that only make sense
+in the current buffer, such as keymaps."
+  (let ((pos (point-min))
+        (parts nil))
+    (while (< pos (point-max))
+      (let ((next (next-single-char-property-change pos 'invisible nil
+                                                    (point-max))))
+        (unless (invisible-p pos)
+          (push (buffer-substring pos next) parts))
+        (setq pos next)))
+    (let ((string (apply #'concat (nreverse parts))))
+      (remove-list-of-text-properties
+       0 (length string)
+       '(invisible keymap local-map mouse-face help-echo follow-link
+         fontified font-lock-multiline)
+       string)
+      string)))
+
+(defun nael-infoview-lean--render-markdown (markdown mode)
+  "Return MARKDOWN, a string, rendered by the major mode MODE.
+Fenced ```lean blocks are fontified by `nael-mode' if possible.
+Return nil if MODE fails."
+  (let ((lean-mode (nael-infoview-lean--lean-code-mode)))
+    (condition-case nil
+        (with-temp-buffer
+          (insert markdown)
+          (let ((inhibit-message t)
+                (message-log-max nil)
+                (markdown-ts-code-block-modes
+                 (append (and lean-mode `((lean ,lean-mode) (lean4 ,lean-mode)))
+                         (bound-and-true-p markdown-ts-code-block-modes)))
+                (markdown-code-lang-modes
+                 (append (and lean-mode `(("lean" . ,lean-mode)
+                                          ("lean4" . ,lean-mode)))
+                         (bound-and-true-p markdown-code-lang-modes)))
+                (markdown-fontify-code-blocks-natively t))
+            (delay-mode-hooks (funcall mode))
+            (font-lock-ensure)
+            (nael-infoview-lean--visible-string)))
+      (error nil))))
+
+(defun nael-infoview-lean--format-markup (markup mode)
+  "Return MARKUP, an LSP MarkupContent or MarkedString, as a string.
+Render markdown with MODE, a major mode, or as plain text if MODE is
+nil or fails.  Plaintext is shown as it is."
+  (let ((markdown (cond ((stringp markup) markup)
+                        ((plist-get markup :language)
+                         (format "```%s\n%s\n```"
+                                 (plist-get markup :language)
+                                 (or (plist-get markup :value) "")))
+                        ((equal (plist-get markup :kind) "plaintext") nil)
+                        (t (or (plist-get markup :value) "")))))
+    (or (and markdown mode (stringp markdown)
+             (nael-infoview-lean--render-markdown markdown mode))
+        (nael-infoview-lean--format-markup-plain markup))))
+
+(defun nael-infoview-lean-format-hover (contents)
+  "Return CONTENTS, those of an LSP Hover, as a string, or nil if empty.
+Markdown is rendered with the mode chosen by
+`nael-infoview-lean-hover-markdown-mode', or else as by
+`nael-infoview-lean-format-hover-plain', in full, with the server's
+line breaks."
+  (unless (nael-infoview-lean--hover-empty-p contents)
+    (let* ((mode (nael-infoview-lean--hover-markdown-mode))
+           (text (string-trim
+                  (mapconcat (lambda (markup)
+                               (nael-infoview-lean--format-markup markup mode))
+                             (if (vectorp contents) contents (list contents))
+                             "\n"))))
+      (unless (string-empty-p text) text))))
+
+(defun nael-infoview-lean--render-hover (hover)
+  "Render HOVER, the result of `textDocument/hover', or return nil."
+  (when (and hover (listp hover))
+    (nael-infoview-lean-format-hover (plist-get hover :contents))))
+
 ;;;; Expanding and collapsing traces
 
 (defvar nael-infoview-lean--lazy-children
@@ -867,7 +1121,29 @@ METHOD takes the TextDocumentPositionParams of point as parameters."
    :key #'nael-infoview-lean--key
    :release #'nael-rpc-dispose
    :retain #'nael-rpc-retain
+   :empty-policy 'hide)
+  (nael-infoview-define-source
+   'lean-hover
+   :title "Hover"
+   :order 40
+   :delay 0.2
+   :request #'nael-infoview-lean--request-hover
+   :render #'nael-infoview-lean--render-hover
+   ;; The same documentation, say at another occurrence of a name, is
+   ;; not rendered again.
+   :key (lambda (hover) (and (listp hover) (plist-get hover :contents)))
    :empty-policy 'hide))
+
+(defun nael-infoview-lean--request-hover (done)
+  "Request the hover information at point, then call DONE.
+Without `nael-infoview-lean-hover', or if the server does not offer
+hover (or the client ignores it, see `eglot-ignored-server-capabilities'),
+answer at once with nothing, which hides the section."
+  (if (and nael-infoview-lean-hover
+           (nael-rpc-lsp-supports-p "textDocument/hover"))
+      (nael-rpc-lsp-request "textDocument/hover" #'identity done)
+    (funcall done 'ok nil)
+    nil))
 
 (defun nael-infoview-lean--line-range (position-params)
   "Return the parameters of `getInteractiveDiagnostics' for a line.
@@ -907,9 +1183,154 @@ run both when management starts and when it stops; see
     (unless (eq (and managed t) (and nael-infoview-mode t))
       (nael-infoview-mode (if managed 1 -1)))))
 
+;;;;; Hover: in the info view or in the echo area
+
+;; The LSP clients put their hover function in the buffer-local
+;; `eldoc-documentation-functions' whenever they start managing a
+;; buffer.  While `nael-infoview-mode' is on, Nael replaces it there,
+;; at the same place, by a wrapper that calls it only while the info
+;; view does not show hover for point (`nael-infoview-lean-hover-shown-p').
+;; The decision is made at each ElDoc run, and again when the answer
+;; arrives, so showing or hiding the view needs no change to the hook;
+;; only the echo area and ElDoc's memory of its last request are
+;; brought up to date then (`nael-infoview-lean--visibility-changed').
+;; The replacement is redone each time the client (re)starts managing
+;; the buffer, after it has added its function again, and undone when
+;; `nael-infoview-mode' is turned off.  Other buffers are not affected.
+
+(defun nael-infoview-lean-hover-shown-p ()
+  "Return non-nil if the info view shows the hover at point here.
+That is, if `nael-infoview-lean-hover' is on, `nael-infoview-mode' is
+on in the current buffer, whose info-view sources include `lean-hover',
+and the following view is visible (see
+`nael-infoview-following-visible-p') and located in this buffer.
+Pinned views show other locations, and do not count."
+  (and nael-infoview-lean-hover
+       (bound-and-true-p nael-infoview-mode)
+       (memq 'lean-hover (nael-infoview--buffer-sources))
+       (nael-infoview-following-visible-p (current-buffer))
+       t))
+
+(defun nael-infoview-lean--hover-eldoc (function callback args)
+  "Call FUNCTION, an ElDoc hover function, with CALLBACK and ARGS.
+Unless the info view shows hover, in which case return nil: no
+documentation.  If the view comes to show it before FUNCTION answers,
+the answer is dropped."
+  (unless (nael-infoview-lean-hover-shown-p)
+    (let ((buffer (current-buffer)))
+      (apply function
+             (lambda (doc &rest plist)
+               (if (and (buffer-live-p buffer)
+                        (with-current-buffer buffer
+                          (nael-infoview-lean-hover-shown-p)))
+                   (funcall callback nil)
+                 (apply callback doc plist)))
+             args))))
+
+(defun nael-infoview-lean--eglot-managed-p ()
+  "Return non-nil if Eglot manages the current buffer."
+  (and (fboundp 'eglot-managed-p) (eglot-managed-p)))
+
+(defun nael-infoview-lean--lsp-managed-p ()
+  "Return non-nil if lsp-mode manages the current buffer."
+  (bound-and-true-p lsp-managed-mode))
+
+(defun nael-infoview-lean-eglot-hover-eldoc (callback &rest args)
+  "`eglot-hover-eldoc-function', unless the info view shows hover.
+CALLBACK and ARGS are passed on.  See `nael-infoview-lean-hover-shown-p'."
+  (when (nael-infoview-lean--eglot-managed-p)
+    (nael-infoview-lean--hover-eldoc #'eglot-hover-eldoc-function
+                                     callback args)))
+
+(defun nael-infoview-lean-lsp-hover-eldoc (callback &rest args)
+  "`lsp-eldoc-function', unless the info view shows hover.
+CALLBACK and ARGS are passed on.  See `nael-infoview-lean-hover-shown-p'."
+  (when (nael-infoview-lean--lsp-managed-p)
+    (nael-infoview-lean--hover-eldoc #'lsp-eldoc-function callback args)))
+
+(defconst nael-infoview-lean--hover-eldoc-functions
+  '((eglot-hover-eldoc-function nael-infoview-lean-eglot-hover-eldoc 90
+                                nael-infoview-lean--eglot-managed-p)
+    (lsp-eldoc-function nael-infoview-lean-lsp-hover-eldoc 0
+                        nael-infoview-lean--lsp-managed-p))
+  "The LSP clients' ElDoc hover functions and Nael's wrappers of them.
+Each element is (ORIGINAL WRAPPER DEPTH MANAGED-P): DEPTH is the depth
+with which the client adds ORIGINAL to `eldoc-documentation-functions',
+MANAGED-P a function that tells whether the client manages the buffer.")
+
+(defun nael-infoview-lean--replace-eldoc-function (old new depth)
+  "Put NEW in place of OLD in the local `eldoc-documentation-functions'.
+NEW takes OLD's position, so that the order of ElDoc's documentation
+is kept, and DEPTH, the depth of OLD, for later additions.  Do nothing
+if OLD is not there."
+  (when (and (local-variable-p 'eldoc-documentation-functions)
+             (memq old eldoc-documentation-functions))
+    (remove-hook 'eldoc-documentation-functions new t)
+    (let ((pos (cl-position old eldoc-documentation-functions)))
+      (remove-hook 'eldoc-documentation-functions old t)
+      ;; Records NEW's depth, but appends it.
+      (add-hook 'eldoc-documentation-functions new depth t)
+      (let ((functions (remq new eldoc-documentation-functions)))
+        (setq-local eldoc-documentation-functions
+                    (append (take pos functions) (list new)
+                            (nthcdr pos functions)))))))
+
+(defun nael-infoview-lean--sync-hover-eldoc ()
+  "Wrap the LSP clients' ElDoc hover functions per `nael-infoview-mode'.
+While the mode is on, each client's hover function in the local
+`eldoc-documentation-functions' is replaced by Nael's wrapper; while
+it is off, the client's function is put back.  The wrapper of a client
+that no longer manages the buffer is removed, as the client removed
+its own function."
+  (pcase-dolist (`(,original ,wrapper ,depth ,managed-p)
+                 nael-infoview-lean--hover-eldoc-functions)
+    (cond ((not (funcall managed-p))
+           (remove-hook 'eldoc-documentation-functions wrapper t))
+          ((bound-and-true-p nael-infoview-mode)
+           (nael-infoview-lean--replace-eldoc-function original wrapper
+                                                       depth))
+          (t
+           (nael-infoview-lean--replace-eldoc-function wrapper original
+                                                       depth)))))
+
+(defvar eldoc--last-request-state)
+
+(defun nael-infoview-lean--eldoc-forget-request ()
+  "Make ElDoc's next run ask for documentation even if point stayed.
+ElDoc does not ask again for the same buffer, text and point; this
+uses its internal `eldoc--last-request-state', the only way to make
+it."
+  (when (boundp 'eldoc--last-request-state)
+    (setq eldoc--last-request-state nil)))
+
+(defun nael-infoview-lean--visibility-changed (visible)
+  "Bring ElDoc up to date with the following view being VISIBLE or not.
+Meant for `nael-infoview-following-visibility-functions'.  The next
+ElDoc run asks for documentation again, with or without hover; the
+commands that display or hide the view are ElDoc commands, so that
+it runs right after them.  When the view appears in front of the
+buffer it is located in, ElDoc's last message, which may hold hover,
+is cleared from the echo area, and not shown again by ElDoc's
+`eldoc-pre-command-refresh-echo-area'."
+  (when nael-infoview-lean-hover
+    (nael-infoview-lean--eldoc-forget-request)
+    (when-let* ((visible)
+                (message eldoc-last-message)
+                ((with-current-buffer (window-buffer (selected-window))
+                   (nael-infoview-lean-hover-shown-p))))
+      (setq eldoc-last-message nil)
+      (when (equal (current-message) message)
+        (funcall eldoc-message-function nil)))))
+
+(add-hook 'nael-infoview-following-visibility-functions
+          #'nael-infoview-lean--visibility-changed)
+
+(eldoc-add-command 'nael-infoview-display 'nael-infoview-toggle)
+
 (defun nael-infoview-lean--toggle-eldoc ()
   "Disable Nael's ElDoc goal functions while `nael-infoview-mode' is on.
-Restore them when it is turned off."
+Restore them when it is turned off.  Wrap or unwrap the LSP client's
+hover function; see `nael-infoview-lean--sync-hover-eldoc'."
   (if nael-infoview-mode
       (dolist (f '(nael-eglot-eldoc-goal nael-eglot-eldoc-term-goal
                    nael-lsp-eldoc-goal nael-lsp-eldoc-term-goal))
@@ -917,10 +1338,14 @@ Restore them when it is turned off."
     (cond ((and (fboundp 'eglot-managed-p) (eglot-managed-p))
            (nael-eglot-configure-when-managed))
           ((bound-and-true-p lsp-managed-mode)
-           (nael-lsp-configure-when-managed)))))
+           (nael-lsp-configure-when-managed))))
+  (nael-infoview-lean--sync-hover-eldoc))
 
 (defun nael-infoview-lean--managed ()
-  "Refresh the views of this buffer once a language server manages it."
+  "Set up this buffer when a language server starts or stops managing it.
+Wrap the client's ElDoc hover function, which it adds afresh, and
+refresh the views."
+  (nael-infoview-lean--sync-hover-eldoc)
   (when nael-infoview-mode
     (nael-infoview-refresh-buffer)))
 

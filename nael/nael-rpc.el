@@ -44,6 +44,10 @@
 ;; `nael-rpc-adopt' ties the lifetime of a further result, such as the
 ;; lazily fetched children of a trace, to the result it came from.
 ;;
+;; The transports also carry plain LSP requests, such as hover, for
+;; parts of Nael that should not depend on one LSP client; see
+;; `nael-rpc-lsp-request'.
+;;
 ;; The file also holds what LSP clients share about Lean's interactive
 ;; diagnostics: the option `nael-rpc-has-widgets', the hook
 ;; `nael-rpc-diagnostics-functions' and the description of the trace
@@ -120,8 +124,12 @@ both ways; false is anything but t.
   at least `:code' and `:message'.  It returns a function that cancels
   the request, with `$/cancelRequest'.  There is no timeout.
 `notify' is a function of (CONNECTION METHOD PARAMS) that sends a
-  notification."
-  name connection live-p position-params request notify)
+  notification.
+`supports-p', if non-nil, is a function of (CONNECTION METHOD), called
+  in a managed buffer.  It returns non-nil if the server handles the
+  LSP request METHOD (a string such as \"textDocument/hover\") and the
+  client lets it.  If nil, every method is assumed to be handled."
+  name connection live-p position-params request notify supports-p)
 
 (defvar nael-rpc-transports nil
   "The registered `nael-rpc-transport's.
@@ -517,6 +525,58 @@ are as for `nael-rpc-call'."
       (nael-rpc--call (nael-rpc-result-session result) method params
                       (nael-rpc-result-params result) nil done)
     (funcall done 'error "RPC session closed")
+    nil))
+
+;;;; Plain LSP requests
+
+;; The transports also carry the requests of LSP itself, so that other
+;; parts of Nael, such as the info view's Hover section, need not know
+;; which LSP client manages a buffer.
+
+(defun nael-rpc-lsp-supports-p (method)
+  "Return non-nil if the server managing this buffer handles METHOD.
+METHOD is an LSP request such as \"textDocument/hover\".  Return nil if
+no server manages the buffer; see the transport's `supports-p'."
+  (when-let* ((context (nael-rpc--context)))
+    (let ((supports (nael-rpc-transport-supports-p (car context))))
+      (or (null supports)
+          (ignore-errors (funcall supports (cdr context) method))))))
+
+(defun nael-rpc-lsp-request (method params done)
+  "Send the LSP request METHOD about point; return a canceller.
+
+METHOD is a string such as \"textDocument/hover\".  PARAMS is its JSON
+parameters, or a function of the LSP TextDocumentPositionParams of
+point that returns them (`identity' for requests that take just
+these).  The server is brought up to date with the buffer first.
+
+DONE is called once with `ok' and the JSON result (nil for null), or
+with `error' and an error object (a plist with `:message') or a
+string.  It is never called after the returned function has been
+called; that function also asks the server to cancel the request."
+  (if-let* ((context (nael-rpc--context)))
+      (let* ((transport (car context))
+             (pos-params (funcall (nael-rpc-transport-position-params
+                                   transport)))
+             (finished nil)
+             (inner
+              (funcall (nael-rpc-transport-request transport)
+                       (cdr context) method
+                       (if (functionp params) (funcall params pos-params)
+                         params)
+                       (lambda (result)
+                         (unless finished
+                           (setq finished t)
+                           (funcall done 'ok result)))
+                       (lambda (error)
+                         (unless finished
+                           (setq finished t)
+                           (funcall done 'error error))))))
+        (lambda ()
+          (unless finished
+            (setq finished t)
+            (ignore-errors (funcall inner)))))
+    (funcall done 'error "no language server")
     nil))
 
 ;;;; Diagnostics

@@ -240,6 +240,18 @@ yet once it has."
   (when (jsonrpc-running-p server)
     (jsonrpc-notify server method params)))
 
+(defconst nael-eglot--method-capabilities
+  '(("textDocument/hover" . :hoverProvider))
+  "Alist mapping LSP request methods to the server capability they need.")
+
+(defun nael-eglot--supports-p (_server method)
+  "Return non-nil if the current buffer's server handles METHOD.
+Respects `eglot-ignored-server-capabilities'.  Methods without a known
+capability are assumed to be handled."
+  (if-let* ((capability (cdr (assoc method nael-eglot--method-capabilities))))
+      (eglot-server-capable capability)
+    t))
+
 (nael-rpc-register-transport
  (nael-rpc-make-transport
   :name 'eglot
@@ -247,7 +259,8 @@ yet once it has."
   :live-p #'jsonrpc-running-p
   :position-params #'nael-eglot--rpc-position-params
   :request #'nael-eglot--rpc-request
-  :notify #'nael-eglot--rpc-notify))
+  :notify #'nael-eglot--rpc-notify
+  :supports-p #'nael-eglot--supports-p))
 
 (defun nael-eglot--rpc-when-managed ()
   "Drop the RPC sessions of the current buffer once Eglot stops managing it.
