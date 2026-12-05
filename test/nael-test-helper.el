@@ -104,6 +104,9 @@ They contain 13 RPC references.")
 (defconst nael-rpc-test-connection (list 'connection)
   "The fake connection.")
 
+(defvar nael-rpc-test-capabilities nil
+  "The capabilities of the fake server, a plist.")
+
 (nael-rpc-register-transport
  (nael-rpc-make-transport
   :name 'nael-rpc-test
@@ -123,7 +126,12 @@ They contain 13 RPC references.")
                  (push (list 'cancel method) nael-rpc-test-log)
                  (setq nael-rpc-test-pending (delq r nael-rpc-test-pending)))))
   :notify (lambda (_connection method params)
-            (push (list 'notify method params) nael-rpc-test-log))))
+            (push (list 'notify method params) nael-rpc-test-log))
+  :capability (lambda (_connection keys)
+                (let ((value nael-rpc-test-capabilities))
+                  (dolist (key keys)
+                    (setq value (plist-get value key)))
+                  value))))
 
 (defun nael-rpc-test-answer (method &optional result error)
   "Answer the oldest pending request for METHOD with RESULT or ERROR."

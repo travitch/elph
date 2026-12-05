@@ -17,7 +17,9 @@
 
 ;; This file configures `lsp-mode' for `nael-mode'.  It also provides
 ;; the `nael-rpc' transport through which Nael's info view calls Lean's
-;; remote procedures.
+;; remote procedures, and through which `nael-semantic' requests Lean's
+;; semantic tokens; lsp-mode's own semantic highlighting is turned off
+;; in the buffers where `nael-semantic-mode' is on.
 
 ;;; Code:
 
@@ -29,6 +31,7 @@
 (require 'nael-eglot)
 (require 'nael-progress)
 (require 'nael-rpc)
+(require 'nael-semantic)
 
 (defgroup nael-lsp nil
   "`lsp-mode' configured for `nael-mode'."
@@ -94,6 +97,15 @@ diagnostics, and run `nael-rpc-diagnostics-functions'."
               (buffer (find-buffer-visiting (lsp--uri-to-path uri))))
     (nael-rpc-diagnostics-changed buffer)))
 
+(defun nael-lsp--semantic-refresh (workspace _params)
+  "Handle `workspace/semanticTokens/refresh' from WORKSPACE.
+Request the semantic tokens of its buffers anew; the requests are
+coalesced by `nael-semantic-refresh'.  Reply null."
+  (dolist (buffer (lsp--workspace-buffers workspace))
+    (when (buffer-live-p buffer)
+      (nael-semantic-refresh buffer)))
+  nil)
+
 (defun nael-lsp--initialization-options ()
   "Return the initialization options for the Lean server.
 See `nael-rpc-has-widgets'."
@@ -108,6 +120,11 @@ See `nael-rpc-has-widgets'."
   (let ((handlers (make-hash-table :test #'equal)))
     (puthash "$/lean/fileProgress" #'nael-lsp--file-progress handlers)
     (puthash "textDocument/publishDiagnostics" #'nael-lsp--publish-diagnostics
+             handlers)
+    handlers)
+  :request-handlers
+  (let ((handlers (make-hash-table :test #'equal)))
+    (puthash "workspace/semanticTokens/refresh" #'nael-lsp--semantic-refresh
              handlers)
     handlers)
   :initialization-options #'nael-lsp--initialization-options
@@ -211,6 +228,13 @@ Call SUCCESS with the result or ERROR with the error object."
   (with-lsp-workspace workspace
     (lsp-notify method params)))
 
+(defun nael-lsp--capability (_workspace keys)
+  "Return the capability at KEYS of the current buffer's server, as a plist."
+  (let ((value (lsp--capability (car keys))))
+    (dolist (key (cdr keys))
+      (setq value (and value (not (symbolp value)) (lsp-get value key))))
+    (nael-lsp--to-plist value)))
+
 (nael-rpc-register-transport
  (nael-rpc-make-transport
   :name 'lsp-mode
@@ -219,7 +243,8 @@ Call SUCCESS with the result or ERROR with the error object."
   :position-params #'nael-lsp--rpc-position-params
   :request #'nael-lsp--rpc-request
   :notify #'nael-lsp--rpc-notify
-  :supports-p (lambda (_workspace method) (lsp-feature? method))))
+  :supports-p (lambda (_workspace method) (lsp-feature? method))
+  :capability #'nael-lsp--capability))
 
 (defun nael-lsp--rpc-when-managed ()
   "Drop the RPC sessions of the buffer once lsp-mode stops managing it.
@@ -228,6 +253,39 @@ Meant for `lsp-managed-mode-hook'."
     (nael-rpc-drop-buffer)))
 
 (add-hook 'lsp-managed-mode-hook #'nael-lsp--rpc-when-managed)
+
+;;;; Semantic highlighting
+
+(defvar lsp-semantic-tokens-mode)
+(declare-function lsp-semantic-tokens-mode "lsp-semantic-tokens" (&optional arg))
+(declare-function lsp-semantic-tokens--enable "lsp-semantic-tokens" ())
+
+(defun nael-lsp--semantic-when-managed ()
+  "Turn `nael-semantic-mode' on or off as lsp-mode manages the buffer.
+Meant for `lsp-managed-mode-hook'."
+  (nael-semantic-when-managed (bound-and-true-p lsp-managed-mode)))
+
+(add-hook 'lsp-managed-mode-hook #'nael-lsp--semantic-when-managed)
+
+(defun nael-lsp--semantic-mode-changed ()
+  "Turn lsp-mode's semantic tokens off while `nael-semantic-mode' is on.
+`lsp-semantic-tokens-enable' is set to nil buffer-locally, so that
+lsp-mode does not turn them on again when it configures the buffer.
+When `nael-semantic-mode' is turned off in a managed buffer, the
+global setting is restored."
+  (when (bound-and-true-p lsp-managed-mode)
+    (if nael-semantic-mode
+        (progn
+          (setq-local lsp-semantic-tokens-enable nil)
+          (when (bound-and-true-p lsp-semantic-tokens-mode)
+            (lsp-semantic-tokens-mode -1)))
+      (when (local-variable-p 'lsp-semantic-tokens-enable)
+        (kill-local-variable 'lsp-semantic-tokens-enable)
+        (when (and lsp-semantic-tokens-enable
+                   (fboundp 'lsp-semantic-tokens--enable))
+          (lsp-semantic-tokens--enable))))))
+
+(add-hook 'nael-semantic-mode-hook #'nael-lsp--semantic-mode-changed)
 
 (defvar nael-infoview-mode)
 

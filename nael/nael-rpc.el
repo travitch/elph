@@ -128,8 +128,14 @@ both ways; false is anything but t.
 `supports-p', if non-nil, is a function of (CONNECTION METHOD), called
   in a managed buffer.  It returns non-nil if the server handles the
   LSP request METHOD (a string such as \"textDocument/hover\") and the
-  client lets it.  If nil, every method is assumed to be handled."
-  name connection live-p position-params request notify supports-p)
+  client lets it.  If nil, every method is assumed to be handled.
+`capability', if non-nil, is a function of (CONNECTION KEYS), called
+  in a managed buffer.  KEYS is a list of keywords, a path into the
+  server's capabilities, such as (:semanticTokensProvider :legend).
+  It returns the JSON value there, or nil if the server does not
+  announce it or the client ignores that capability."
+  name connection live-p position-params request notify supports-p
+  capability)
 
 (defvar nael-rpc-transports nil
   "The registered `nael-rpc-transport's.
@@ -541,6 +547,17 @@ no server manages the buffer; see the transport's `supports-p'."
     (let ((supports (nael-rpc-transport-supports-p (car context))))
       (or (null supports)
           (ignore-errors (funcall supports (cdr context) method))))))
+
+(defun nael-rpc-lsp-capability (&rest keys)
+  "Return the server capability at KEYS, a path of keywords, or nil.
+For example, (nael-rpc-lsp-capability :semanticTokensProvider :legend)
+returns the legend of the server's semantic tokens.  Return nil if no
+server manages the buffer, if the server does not announce the
+capability, if the client ignores it, or if the transport cannot tell;
+see the transport's `capability'."
+  (when-let* ((context (nael-rpc--context))
+              (capability (nael-rpc-transport-capability (car context))))
+    (ignore-errors (funcall capability (cdr context) keys))))
 
 (defun nael-rpc-lsp-request (method params done)
   "Send the LSP request METHOD about point; return a canceller.

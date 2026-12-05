@@ -169,6 +169,17 @@ otherwise.  See `nael-progress-show-mode-line'.")
 PERCENT is the processed share of the buffer, FATAL is non-nil if a
 range has the kind `fatal-error'.")
 
+(defvar-local nael-progress--frontier nil
+  "Marker at the start of the first range of the last report, or nil.
+Set as soon as a report arrives, unlike the display; at the end of the
+buffer once the server reports that it is done.  See
+`nael-progress-frontier'.")
+
+(defvar nael-progress-functions nil
+  "Functions called when the Lean server reports its progress.
+Each is called with the buffer, from `nael-progress-update', once
+`nael-progress-frontier' reflects the report.")
+
 ;;;; Conversion from LSP
 
 (defun nael-progress--get (object key)
@@ -200,6 +211,20 @@ objects, each a plist or a hash table."
                'processing))))
    (append processing nil)))
 
+(defun nael-progress-forward-utf16 (units limit)
+  "Move point forward over UTF-16 code UNITS, but not beyond LIMIT.
+LSP counts characters in UTF-16 code units, as the Lean server always
+does: characters outside the basic multilingual plane take two.  A
+count that ends in the middle of such a character moves past it."
+  ;; A loop over the characters is much faster than `skip-chars-forward'
+  ;; with a range of characters beyond the BMP, which it compiles anew
+  ;; on each call.
+  (let ((pos (point)))
+    (while (and (> units 0) (< pos limit))
+      (setq units (- units (if (>= (char-after pos) #x10000) 2 1))
+            pos (1+ pos)))
+    (goto-char pos)))
+
 (defun nael-progress--position (position)
   "Return the buffer position of POSITION, an LSP position.
 POSITION is (LINE . CHARACTER), both zero-based; CHARACTER counts
@@ -208,15 +233,8 @@ the end of a line or of the buffer are moved back to it."
   (goto-char (point-min))
   (if (/= 0 (forward-line (max 0 (car position))))
       (point-max)
-    (let ((goal (+ (point) (max 0 (cdr position))))
-          (eol (line-end-position)))
-      (while (and (< (point) goal) (< (point) eol))
-        ;; Characters outside the basic multilingual plane take two
-        ;; code units in UTF-16.
-        (when (>= (char-after) #x10000)
-          (cl-decf goal))
-        (forward-char 1))
-      (point))))
+    (nael-progress-forward-utf16 (max 0 (cdr position)) (line-end-position))
+    (point)))
 
 (defun nael-progress--regions (ranges)
   "Return the regions of the buffer covered by RANGES.
@@ -369,9 +387,14 @@ of a `$/lean/fileProgress' notification.  An empty RANGES means that
 the server has processed the whole buffer, which removes the display.
 
 The display is updated after `nael-progress-delay' seconds, with the
-RANGES of the last call by then."
+RANGES of the last call by then.  `nael-progress-frontier' is updated
+at once, and `nael-progress-functions' run.
+
+RANGES must refer to the current text of BUFFER: clients ignore
+reports about older versions of the document."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
+      (nael-progress--set-frontier ranges)
       (setq nael-progress--pending (list ranges))
       (unless nael-progress--timer
         (add-hook 'kill-buffer-hook #'nael-progress-clear nil t)
@@ -379,7 +402,35 @@ RANGES of the last call by then."
         (add-hook 'before-revert-hook #'nael-progress-clear nil t)
         (setq nael-progress--timer
               (run-with-timer nael-progress-delay nil
-                              #'nael-progress--flush buffer))))))
+                              #'nael-progress--flush buffer)))
+      (with-demoted-errors "Error in `nael-progress-functions': %S"
+        (run-hook-with-args 'nael-progress-functions buffer)))))
+
+(defun nael-progress--set-frontier (ranges)
+  "Set `nael-progress--frontier' from RANGES, as for `nael-progress-update'."
+  (let ((first nil))
+    (pcase-dolist (`(,start . ,_) ranges)
+      (when (or (null first)
+                (< (car start) (car first))
+                (and (= (car start) (car first)) (< (cdr start) (cdr first))))
+        (setq first start)))
+    (save-excursion
+      (save-restriction
+        (widen)
+        (let ((position (if first (nael-progress--position first) (point-max))))
+          (if (markerp nael-progress--frontier)
+              (set-marker nael-progress--frontier position)
+            (setq nael-progress--frontier (copy-marker position))))))))
+
+(defun nael-progress-frontier (&optional buffer)
+  "Return how far the Lean server has elaborated BUFFER, or nil if unknown.
+BUFFER defaults to the current buffer.  The text before the returned
+position has been elaborated, as of the last report of the server; the
+position is the end of the buffer once the server reports that it is
+done.  Edits since that report are not accounted for."
+  (with-current-buffer (or buffer (current-buffer))
+    (and (markerp nael-progress--frontier)
+         (marker-position nael-progress--frontier))))
 
 ;;;###autoload
 (defun nael-progress-clear (&optional buffer)
@@ -393,6 +444,9 @@ they stop managing a buffer, so that no outdated display remains."
     (setq nael-progress--timer nil
           nael-progress--pending nil
           nael-progress--status nil)
+    (when (markerp nael-progress--frontier)
+      (set-marker nael-progress--frontier nil))
+    (setq nael-progress--frontier nil)
     (mapc #'delete-overlay nael-progress--overlays)
     (setq nael-progress--overlays nil)
     ;; Also overlays orphaned by losing the variable above.

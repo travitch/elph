@@ -21,6 +21,8 @@
 ;; handled by a method of `nael-eglot-server' and displayed by
 ;; `nael-progress'.  Lean's remote procedure calls, which the info
 ;; view uses, go through the transport registered with `nael-rpc'.
+;; Lean's semantic tokens are requested by `nael-semantic' rather than
+;; by `eglot-semantic-tokens-mode', which is turned off meanwhile.
 
 ;;; Code:
 
@@ -31,6 +33,7 @@
 (require 'nael)
 (require 'nael-progress)
 (require 'nael-rpc)
+(require 'nael-semantic)
 
 (defgroup nael-eglot nil
   "`eglot' and `eldoc' configured for `nael-mode'."
@@ -241,7 +244,8 @@ yet once it has."
     (jsonrpc-notify server method params)))
 
 (defconst nael-eglot--method-capabilities
-  '(("textDocument/hover" . :hoverProvider))
+  '(("textDocument/hover" . :hoverProvider)
+    ("textDocument/semanticTokens/full" . :semanticTokensProvider))
   "Alist mapping LSP request methods to the server capability they need.")
 
 (defun nael-eglot--supports-p (_server method)
@@ -252,6 +256,11 @@ capability are assumed to be handled."
       (eglot-server-capable capability)
     t))
 
+(defun nael-eglot--capability (_server keys)
+  "Return the capability at KEYS of the current buffer's server.
+Respects `eglot-ignored-server-capabilities'."
+  (apply #'eglot-server-capable keys))
+
 (nael-rpc-register-transport
  (nael-rpc-make-transport
   :name 'eglot
@@ -260,7 +269,8 @@ capability are assumed to be handled."
   :position-params #'nael-eglot--rpc-position-params
   :request #'nael-eglot--rpc-request
   :notify #'nael-eglot--rpc-notify
-  :supports-p #'nael-eglot--supports-p))
+  :supports-p #'nael-eglot--supports-p
+  :capability #'nael-eglot--capability))
 
 (defun nael-eglot--rpc-when-managed ()
   "Drop the RPC sessions of the current buffer once Eglot stops managing it.
@@ -270,6 +280,64 @@ shuts down."
     (nael-rpc-drop-buffer)))
 
 (add-hook 'eglot-managed-mode-hook #'nael-eglot--rpc-when-managed)
+
+;;;; Semantic highlighting
+
+;; `nael-semantic' requests Lean's semantic tokens through the
+;; transport above and hands highlighting over from tree-sitter to
+;; them.  `eglot-semantic-tokens-mode', which Eglot turns on in every
+;; buffer it manages, would add the same faces on top of tree-sitter's
+;; once more: it is kept off while `nael-semantic-mode' is on.
+
+(defun nael-eglot--semantic-when-managed ()
+  "Turn `nael-semantic-mode' on or off as Eglot manages the buffer or not.
+Meant for `eglot-managed-mode-hook', which Eglot runs after turning on
+`eglot-semantic-tokens-mode'."
+  (nael-semantic-when-managed (eglot-managed-p)))
+
+(add-hook 'eglot-managed-mode-hook #'nael-eglot--semantic-when-managed)
+
+(defun nael-eglot--semantic-mode-changed ()
+  "Turn Eglot's semantic tokens off while `nael-semantic-mode' is on.
+Turn them on again when it is turned off in a managed buffer, for
+example when `nael-semantic-highlighting' is set to nil."
+  (when (eglot-managed-p)
+    (if nael-semantic-mode
+        (when eglot-semantic-tokens-mode
+          (eglot-semantic-tokens-mode -1))
+      (unless eglot-semantic-tokens-mode
+        (eglot-semantic-tokens-mode 1)))))
+
+(add-hook 'nael-semantic-mode-hook #'nael-eglot--semantic-mode-changed)
+
+(defun nael-eglot--keep-semantic-tokens-off ()
+  "Turn `eglot-semantic-tokens-mode' off again if `nael-semantic-mode' is on.
+Eglot turns it on when it starts managing a buffer and after a revert."
+  (when (and eglot-semantic-tokens-mode
+             (bound-and-true-p nael-semantic-mode))
+    (eglot-semantic-tokens-mode -1)))
+
+(add-hook 'eglot-semantic-tokens-mode-hook
+          #'nael-eglot--keep-semantic-tokens-off)
+
+(defclass nael-eglot-server (eglot-lsp-server) ()
+  "Eglot connection to a Lean language server.
+
+Eglot represents the connection to the server of `nael-mode' buffers
+by an instance of this class, so that methods specialized on it can
+implement the Lean-specific extensions of LSP, such as the client
+capabilities below.")
+
+(cl-defmethod eglot-handle-request
+  ((server nael-eglot-server)
+   (_method (eql workspace/semanticTokens/refresh)) &rest _)
+  "Request the semantic tokens of SERVER's buffers anew.
+Lean sends this while it elaborates a document, since it only reports
+the tokens of the part processed so far.  The requests are coalesced
+by `nael-semantic-refresh'.  Reply null."
+  (dolist (buffer (eglot--managed-buffers server))
+    (nael-semantic-refresh buffer))
+  nil)
 
 (defvar nael-infoview-mode)
 
@@ -306,14 +374,6 @@ Since `lake serve' does not output anything, instruct Eglot to not wait
 for any output."
   (setq-local eglot-sync-connect
               nil))
-
-(defclass nael-eglot-server (eglot-lsp-server) ()
-  "Eglot connection to a Lean language server.
-
-Eglot represents the connection to the server of `nael-mode' buffers
-by an instance of this class, so that methods specialized on it can
-implement the Lean-specific extensions of LSP, such as the client
-capabilities below.")
 
 (cl-defmethod eglot-client-capabilities ((server nael-eglot-server))
   "Announce Lean-specific capabilities in addition to Eglot's for SERVER."

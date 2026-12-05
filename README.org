@@ -104,7 +104,30 @@ How much of the syntax is highlighted is governed by the Emacs-wide ~treesit-fon
 (setopt treesit-font-lock-level 4)
 #+end_src
 
-To highlight only some of what a level offers, remove features from ~nael-font-lock-feature-list~ before Nael is loaded, or call ~treesit-font-lock-recompute-features~ in a buffer-local hook.  Note that the Lean language server supplies semantic highlighting of its own when Eglot or lsp-mode is attached, which takes precedence over Nael's queries.
+To highlight only some of what a level offers, remove features from ~nael-font-lock-feature-list~ before Nael is loaded, or call ~treesit-font-lock-recompute-features~ in a buffer-local hook.
+
+** Semantic highlighting
+
+When Eglot or lsp-mode is attached, the Lean language server supplies semantic highlighting of its own: it tells keywords and local variables apart for sure where it has elaborated the code, even in notations, macros and commands that the tree-sitter grammar does not know.  Nael hands highlighting over from tree-sitter to the server there (~nael-semantic-mode~), rather than adding the server's faces on top of tree-sitter's, which would let tree-sitter's mistakes show through:
+
+- Nael requests the server's semantic tokens itself, after you pause typing and as the server makes progress, and turns the client's own semantic highlighting (~eglot-semantic-tokens-mode~, ~lsp-semantic-tokens-mode~) off in Nael buffers meanwhile.
+- The tokens count for the text that the server had elaborated when they were requested.  An edit hands the top-level command it touches, and everything after it, back to tree-sitter until the server has caught up.
+- In that text, tree-sitter's features for what the server classifies itself — ~keyword~, ~preprocessor~, ~variable~ and ~property~, see ~nael-semantic-superseded-features~ — are left out, and the server's faces are added to the rest.  Within the parse errors of tree-sitter, where it evidently misunderstood code that Lean elaborated, only its lexical features are kept: comments, strings, numbers and punctuation (~nael-semantic-lexical-features~).
+- The server classifies only keywords that begin like an identifier (=fun=, =theorem=, =#check=), local variables, projections, recursive functions where they are bound, =sorry=-like tactics and the markup of Verso doc comments.  Everything else — declared names, types, constants, numbers, strings, comments, operators, symbolic keywords such as =∀= and =λ=, attributes and named arguments — stays with tree-sitter.
+
+The options:
+
+- ~nael-semantic-highlighting~, =t= by default.  Set it to =nil= to have tree-sitter highlight everything, with the client's semantic highlighting on top, as in previous versions.
+- ~nael-semantic-treesit-policy~ decides which tree-sitter features stay where the server has elaborated the code: =complement= (the default) keeps all but the superseded ones, =lexical= keeps only the lexical ones, and a list of features keeps those.
+- ~nael-semantic-faces~ maps the server's token types to faces, ~nael-semantic-modifier-faces~ its modifiers.  =sorry=, =admit= and =stop= get the face ~nael-semantic-sorry~.
+- ~nael-semantic-yield-faces~: where tree-sitter marks a name as being declared or bound (~font-lock-variable-name-face~ and the like), that face wins over the face that the server's token of a variable would give it.
+- ~nael-semantic-delay~, 0.3 seconds by default, is how long Nael waits before requesting tokens, so that requests are coalesced.
+
+For example, to let the server alone decide about everything but comments, strings, numbers and punctuation:
+
+#+begin_src emacs-lisp
+(setopt nael-semantic-treesit-policy 'lexical)
+#+end_src
 
 ** Indentation
 
@@ -266,6 +289,8 @@ Since version 30 from 2025, Emacs' popular ~use-package~ macro supports a =:vc= 
 - Requests for the tactic state and the expected type that ElDoc issues are now cancelled when superseded, and their answers are dropped when point has moved on.
 - New: While the Lean server elaborates a buffer, its progress is shown in the mode line, the lines not yet elaborated are shaded, and a bar marks them in the fringe; see the /Elaboration progress/ sections of the /Usage/ and /Configuration/ chapters.
 - Fixed: After ~eglot-shutdown~, moving point in a Nael buffer no longer reports “No current JSON-RPC connection”.
+- New: Where the Lean server has elaborated the code, its semantic highlighting replaces tree-sitter's for the categories the server classifies, instead of being added on top of it, and tree-sitter keeps only its lexical highlighting within its own parse errors; see /Semantic highlighting/ in the /Configuration/ chapter.  Set ~nael-semantic-highlighting~ to =nil= for the previous behaviour.
+- Changed: The font-lock features ~binder-notation~ (=∀=, =λ=, =∑= and the like), ~warning~ (=sorry= and run-time escape hatches), ~attribute~ (attribute names) and ~argument~ (named arguments) were split off from ~keyword~, ~preprocessor~ and ~property~.
 
 ** Version 0.9.0 from 2026-10-07
 

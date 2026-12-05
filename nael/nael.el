@@ -76,6 +76,7 @@
 (declare-function nael-infoview-pin "nael-infoview" ())
 (declare-function nael-infoview-pin-copy "nael-infoview" ())
 (declare-function nael-infoview-lean-when-managed "nael-infoview-lean" ())
+(autoload 'nael-semantic-fontify-region "nael-semantic")
 
 ;; `treesit-ensure-installed' and `treesit-outline-predicate' were
 ;; introduced in Emacs 31.  Both are used guardedly.
@@ -255,19 +256,28 @@ for `syntax-ppss', paragraph filling, `comment-dwim' and friends.")
     "section" "set_option" "show" "structural" "structure" "suffices"
     "syntax" "termination_by" "termination_by?" "then" "theorem"
     "to_dual_insert_cast" "to_dual_insert_cast_fun" "unif_hint"
-    "universe" "universes" "unsafe" "using" "variable" "where" "with"
-    "Π" "Σ" "Σ'" "λ" "∀" "∀ᵐ" "∃" "∃!" "∃ᵐ" "∏" "∏'" "∐" "∑" "∑'"
-    "∫" "∫⁻" "⋀" "⋁" "⋂" "⋃" "⨁" "⨂" "⨅" "⨆" "⨍")
-  "Keyword tokens of the Lean tree-sitter grammar.
-
-This includes binder heads such as `∀' and the big-operator notations,
-which Lean spells as prefix keywords rather than operators.
+    "universe" "universes" "unsafe" "using" "variable" "where" "with")
+  "Alphabetic keyword tokens of the Lean tree-sitter grammar.
 
 Tactic names are deliberately absent: the grammar does not enumerate
 Lean's tactic vocabulary, so `cases', `induction' and the rest arrive as
 the `name' field of a `tactic' node, not as keyword tokens.  The clause
 words they take — `at', `only', `says', `using' — are tokens and do
-appear here.")
+appear here.
+
+The symbolic keywords are in `nael--binder-keywords'.")
+
+(defconst nael--binder-keywords
+  '("Π" "Σ" "Σ'" "λ" "∀" "∀ᵐ" "∃" "∃!" "∃ᵐ" "∏" "∏'" "∐" "∑" "∑'"
+    "∫" "∫⁻" "⋀" "⋁" "⋂" "⋃" "⨁" "⨂" "⨅" "⨆" "⨍")
+  "Symbolic keyword tokens of the Lean tree-sitter grammar.
+
+These are binder heads such as `∀' and the big-operator notations,
+which Lean spells as prefix keywords rather than operators.  They are
+highlighted like keywords, but by a feature of their own,
+`binder-notation': the Lean server's semantic highlighting classifies
+only keywords that begin like an identifier (see `nael-semantic'), so
+these stay with tree-sitter.")
 
 (defconst nael--directives
   '("#check" "#check_failure" "#eval" "#exit" "#print"
@@ -438,15 +448,28 @@ character, which is all `node-is' ever looks at.")
      (tuple_binder (identifier) @font-lock-variable-name-face)
      (universe name: (identifier) @font-lock-variable-name-face))
 
+   ;; The features `keyword', `preprocessor', `property' and `variable'
+   ;; hold only what the Lean server's semantic highlighting classifies
+   ;; too, since `nael-semantic' turns them off where the server has
+   ;; elaborated the code.  Whatever the server leaves unclassified is
+   ;; in other features: `binder-notation', `warning', `attribute' and
+   ;; `argument'.
+
    :language 'lean
    :feature 'keyword
    `([,@nael--keywords] @font-lock-keyword-face
 
      ;; Keywords that the grammar wraps in a same-named rule.
      [(all) (meta) (moduleTk) (mutual) (prelude) (public)]
-     @font-lock-keyword-face
+     @font-lock-keyword-face)
 
-     ;; `sorry' and `admit' leave a hole in a proof.
+   :language 'lean
+   :feature 'binder-notation
+   `([,@nael--binder-keywords] @font-lock-keyword-face)
+
+   :language 'lean
+   :feature 'warning
+   `(;; `sorry' and `admit' leave a hole in a proof.
      (sorry) @font-lock-warning-face
 
      ;; Escape hatches that abort or trace at run-time.  These are
@@ -460,8 +483,11 @@ character, which is all `node-is' ever looks at.")
    `([,@nael--directives] @font-lock-preprocessor-face
      ;; Lean's `#'-command namespace is open, so the grammar matches any
      ;; `#foo' as one `hash_cmd_name' token rather than enumerating them.
-     (hash_cmd_name) @font-lock-preprocessor-face
-     (attributes name: (identifier) @font-lock-preprocessor-face)
+     (hash_cmd_name) @font-lock-preprocessor-face)
+
+   :language 'lean
+   :feature 'attribute
+   '((attributes name: (identifier) @font-lock-preprocessor-face)
      (attribute_cmd name: (identifier) @font-lock-preprocessor-face))
 
    :language 'lean
@@ -544,8 +570,12 @@ character, which is all `node-is' ever looks at.")
 
    :language 'lean
    :feature 'property
-   '((paren arg_name: (identifier) @font-lock-property-use-face)
-     (proj field: (identifier) @font-lock-property-use-face))
+   '((proj field: (identifier) @font-lock-property-use-face))
+
+   :language 'lean
+   :feature 'argument
+   ;; Named arguments, as in `f (x := 1)'.
+   '((paren arg_name: (identifier) @font-lock-property-use-face))
 
    :language 'lean
    :feature 'variable
@@ -568,15 +598,19 @@ character, which is all `node-is' ever looks at.")
 
 (defvar nael-font-lock-feature-list
   '((comment definition)
-    (keyword preprocessor string)
+    (attribute binder-notation keyword preprocessor string warning)
     (builtin constant escape-sequence number string-interpolation
              type)
-    (bracket delimiter function operator property variable))
+    (argument bracket delimiter function operator property variable))
   "`treesit-font-lock-feature-list' for `nael-mode'.
 
 With the default `treesit-font-lock-level' of 3, the features of the
 fourth list are disabled.  Enable or disable individual features with
-`treesit-font-lock-recompute-features'.")
+`treesit-font-lock-recompute-features'.
+
+Where the Lean server has elaborated the code, `nael-semantic' turns
+off some of these features in favour of the server's semantic
+highlighting; see `nael-semantic-treesit-policy'.")
 
 ;;;; Indentation:
 
@@ -1230,7 +1264,13 @@ and off when it stops.  ElDoc keeps showing everything else."
     (when (boundp 'treesit-outline-predicate)
       (setq-local treesit-outline-predicate
                   #'nael-outline-p))
-    (treesit-major-mode-setup)))
+    (treesit-major-mode-setup)
+    ;; Fontify with tree-sitter as set up above, except where the Lean
+    ;; server's semantic highlighting takes over; see `nael-semantic'.
+    (setq-local font-lock-defaults
+                '( nil nil nil nil
+                   (font-lock-fontify-syntactically-function
+                    . nael-semantic-fontify-region)))))
 
 ;; Lean language specification requires UTF-8 encoding.
 (modify-coding-system-alist 'file "\\.lean\\'" 'utf-8)
@@ -1250,6 +1290,9 @@ and off when it stops.  ElDoc keeps showing everything else."
 
 (add-to-list 'project-vc-extra-root-markers
              "lakefile.toml")
+
+(defvar org-src-lang-modes)
+(defvar markdown-code-lang-modes)
 
 (with-eval-after-load 'org-src
   (add-to-list 'org-src-lang-modes
