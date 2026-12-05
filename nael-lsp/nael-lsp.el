@@ -74,7 +74,30 @@ buffer has changed and a newer report is due.  See
                     #'nael-lsp--progress-when-managed nil t)
           (nael-progress-update
            buffer (nael-progress-ranges-from-lsp
-                   (lsp-get params :processing))))))))
+                   (lsp-get params :processing)))
+          (when (seq-empty-p (lsp-get params :processing))
+            (nael-rpc-diagnostics-changed buffer)))))))
+
+(defun nael-lsp--publish-diagnostics (workspace params)
+  "Handle `textDocument/publishDiagnostics' with PARAMS from WORKSPACE.
+Describe the trace placeholders of the messages for the user (see
+`nael-rpc-describe-trace-placeholders'), let lsp-mode handle the
+diagnostics, and run `nael-rpc-diagnostics-functions'."
+  (when nael-rpc-has-widgets
+    (seq-doseq (diagnostic (lsp-get params :diagnostics))
+      (let ((message (lsp-get diagnostic :message)))
+        (when (stringp message)
+          (lsp-put diagnostic :message
+                   (nael-rpc-describe-trace-placeholders message))))))
+  (lsp--on-diagnostics workspace params)
+  (when-let* ((uri (lsp-get params :uri))
+              (buffer (find-buffer-visiting (lsp--uri-to-path uri))))
+    (nael-rpc-diagnostics-changed buffer)))
+
+(defun nael-lsp--initialization-options ()
+  "Return the initialization options for the Lean server.
+See `nael-rpc-has-widgets'."
+  (and nael-rpc-has-widgets '((hasWidgets . t))))
 
 (lsp-register-client
  (make-lsp-client
@@ -84,7 +107,10 @@ buffer has changed and a newer report is due.  See
   :notification-handlers
   (let ((handlers (make-hash-table :test #'equal)))
     (puthash "$/lean/fileProgress" #'nael-lsp--file-progress handlers)
+    (puthash "textDocument/publishDiagnostics" #'nael-lsp--publish-diagnostics
+             handlers)
     handlers)
+  :initialization-options #'nael-lsp--initialization-options
   :semantic-tokens-faces-overrides
   '(:types (("leanSorryLike" . font-lock-warning-face)))
   ;; Encode RPC references as {"__rpcref": N}, as `nael-rpc' expects.
@@ -169,7 +195,12 @@ Call SUCCESS with the result or ERROR with the error object."
     (with-lsp-workspace workspace
       (lsp-request-async
        method params
-       (lambda (result) (funcall success (nael-lsp--to-plist result)))
+       (lambda (result)
+         ;; `lsp--merge-results' turns an array result into a list
+         ;; (and an empty one into nil); make it an array again.
+         (when (and (consp result) (not (keywordp (car result))))
+           (setq result (vconcat result)))
+         (funcall success (nael-lsp--to-plist result)))
        :error-handler (lambda (err) (funcall error (nael-lsp--to-plist err)))
        :cancel-token token
        :mode 'detached))

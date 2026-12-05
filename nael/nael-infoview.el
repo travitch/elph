@@ -54,7 +54,7 @@
   :group 'nael-infoview)
 
 (defcustom nael-infoview-sources-alist
-  '((nael-mode lean-goal lean-term-goal))
+  '((nael-mode lean-goal lean-term-goal lean-messages))
   "Alist mapping major modes to the sources shown for their buffers.
 Each element is (MODE SOURCE...).  A buffer uses the first element
 whose MODE it is derived from."
@@ -69,6 +69,15 @@ Responses usually arrive sooner, so the common case never flickers."
 
 (defcustom nael-infoview-pinned-refresh-delay 1.0
   "Seconds of no editing after which pinned views are re-queried."
+  :type 'number
+  :group 'nael-infoview)
+
+(defcustom nael-infoview-refresh-delay 0.2
+  "Seconds to collect refresh requests of a section before querying.
+Sources whose state changes without point moving, such as the
+diagnostics on the current line while Lean elaborates, ask for a
+refresh; see `nael-infoview-refresh-source'.  The requests made in
+the meantime result in one query."
   :type 'number
   :group 'nael-infoview)
 
@@ -380,7 +389,9 @@ If IMMEDIATELY, request without waiting for the sources' delays."
     (let* ((source (nael-infoview--source
                     (nael-infoview--section-source section)))
            (gen (cl-incf (nael-infoview--section-gen section)))
+           (answered nil)
            (done (lambda (status payload)
+                   (setq answered t)
                    (nael-infoview--receive view section gen status payload)))
            (cancel
             (with-current-buffer buffer
@@ -392,9 +403,29 @@ If IMMEDIATELY, request without waiting for the sources' delays."
                                   (error-message-string err))
                          nil))))))
       ;; DONE may already have run, synchronously.
-      (when (and (eql gen (nael-infoview--section-gen section))
-                 (nael-infoview--section-pending section))
+      (when (and (not answered)
+                 (eql gen (nael-infoview--section-gen section)))
         (setf (nael-infoview--section-cancel section) cancel)))))
+
+(defun nael-infoview-refresh-source (buffer name)
+  "Query the sections of source NAME again in the views located in BUFFER.
+For state that changes while point rests, such as diagnostics.  The
+section stays as it is until the response arrives; requests within
+`nael-infoview-refresh-delay' of each other result in one query.  The
+following view is only refreshed while it is displayed."
+  (dolist (view (cons nael-infoview--following nael-infoview--pinned))
+    (when-let* (((nael-infoview--live-p view))
+                ((or (not (nael-infoview--view-following view))
+                     (nael-infoview--visible-p view)))
+                ((eq (nael-infoview--location-buffer view) buffer))
+                (section (nael-infoview--section-of view name))
+                ;; A query is already due, and will see the change.
+                ((not (nael-infoview--section-timer section))))
+      ;; A request in flight may have been answered before the change.
+      (nael-infoview--abort section)
+      (setf (nael-infoview--section-timer section)
+            (run-with-timer nael-infoview-refresh-delay nil
+                            #'nael-infoview--fetch view section)))))
 
 (defun nael-infoview--error-note (status payload)
   "Return a header note for a failed request with STATUS and PAYLOAD."
@@ -532,27 +563,84 @@ The value is (HEADER BODY DIMMED), or nil to hide the section."
     (propertize (concat header "\n" (when body (concat body "\n")) "\n")
                 'nael-infoview-section name)))
 
+(defun nael-infoview--replace-region (beg end text)
+  "Replace BEG..END of the current buffer with TEXT.
+Point and the points and starts of the windows showing the buffer
+stay on the same text if they are outside the region, and at the same
+offset into it (at most its new end) if they are inside, so that
+replacing a section neither moves the cursor away from it nor scrolls."
+  (let* ((windows (get-buffer-window-list nil nil t))
+         (points (mapcar #'window-point windows))
+         (starts (mapcar #'window-start windows))
+         (opoint (point))
+         (inhibit-read-only t))
+    (goto-char beg)
+    (delete-region beg end)
+    (insert text)
+    (let ((new-end (point)))
+      (cl-flet ((adjust (pos)
+                  (cond ((<= pos beg) pos)
+                        ((>= pos end) (+ pos (- new-end end)))
+                        (t (min pos new-end)))))
+        (goto-char (adjust opoint))
+        (cl-mapc (lambda (window pos start)
+                   (set-window-point window (adjust pos))
+                   (when (> start beg)
+                     (set-window-start
+                      window (save-excursion
+                               (goto-char (adjust start))
+                               (line-beginning-position))
+                      t)))
+                 windows points starts)))))
+
+(defun nael-infoview-replace-body-text (beg end string)
+  "Replace BEG..END of a section's body in the current view with STRING.
+BEG and END must lie within the body of one section.  The section's
+content is changed the same way, so the change survives redraws of the
+section, and the section is not considered changed.  This is for
+changes that a source makes to its own rendering, such as expanding a
+fold.  Return non-nil on success, nil if BEG..END is not in a body."
+  (when-let* ((view nael-infoview--view)
+              (name (get-text-property beg 'nael-infoview-section))
+              (section (nael-infoview--section-of view name))
+              (drawn (nael-infoview--section-drawn section))
+              (body (nth 1 drawn))
+              ((eq body (nael-infoview--section-content section)))
+              (region (nael-infoview--region name))
+              (body-beg (+ (car region) (length (nth 0 drawn)) 1))
+              ((<= body-beg beg end (+ body-beg (length body)))))
+    (let* ((content (concat (substring body 0 (- beg body-beg))
+                            string
+                            (substring body (- end body-beg))))
+           (text (propertize string 'nael-infoview-section name)))
+      (when (nth 2 drawn)
+        (add-face-text-property 0 (length text) 'nael-infoview-outdated
+                                nil text))
+      (nael-infoview--replace-region beg end text)
+      (setf (nael-infoview--section-content section) content
+            (nael-infoview--section-drawn section)
+            (list (nth 0 drawn) content (nth 2 drawn)))
+      t)))
+
 (defun nael-infoview--redraw (view)
   "Bring VIEW's buffer up to date, replacing only sections that changed."
   (with-current-buffer (nael-infoview--view-buffer view)
     (let ((inhibit-read-only t)
           (now (float-time))
           (changed nil))
-      (save-excursion
-        (dolist (section (nael-infoview--view-sections view))
-          (let ((want (nael-infoview--want view section now))
-                (name (nael-infoview--section-source section)))
-            (unless (nael-infoview--same-drawing-p
-                     want (nael-infoview--section-drawn section))
-              (setq changed t)
-              (let ((region (nael-infoview--region name)))
-                (if region
-                    (progn (goto-char (car region))
-                           (delete-region (car region) (cdr region)))
-                  (goto-char (nael-infoview--insertion-point view name)))
-                (when want
-                  (insert (nael-infoview--section-text name want))))
-              (setf (nael-infoview--section-drawn section) want)))))
+      (dolist (section (nael-infoview--view-sections view))
+        (let ((want (nael-infoview--want view section now))
+              (name (nael-infoview--section-source section)))
+          (unless (nael-infoview--same-drawing-p
+                   want (nael-infoview--section-drawn section))
+            (setq changed t)
+            (let* ((region (nael-infoview--region name))
+                   (beg (if region (car region)
+                          (nael-infoview--insertion-point view name))))
+              (nael-infoview--replace-region
+               beg (if region (cdr region) beg)
+               (if want (nael-infoview--section-text name want) "")))
+            (setf (nael-infoview--section-drawn section) want))))
       (force-mode-line-update)
       (when changed
         (nael-infoview--resize view)))

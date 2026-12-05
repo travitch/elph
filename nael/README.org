@@ -27,7 +27,7 @@ Language Server Protocol (LSP):
 - =C-h .= (~eldoc-doc-buffer~) displays the ElDoc documentation buffer: hover documentation and signatures at point, and also the tactic state and expected type if the info view is disabled (see below).
 - =C-c C-l= (~lsp~) starts lsp-mode, an alternative LSP client.  The key is only bound if ~nael-lsp~ is (auto)loaded.
 
-Info view (tactic state and expected type):
+Info view (tactic state, expected type and messages):
 
 - The info view turns on by itself once Eglot or lsp-mode manages the buffer.  The window =*nael-info*= follows point: it shows the tactic state where there is one and the expected type where there is none.
 - =C-c C-v= (~nael-infoview-display~) displays the info view, turning it on in the current buffer if necessary.
@@ -35,6 +35,8 @@ Info view (tactic state and expected type):
 - =C-c M-p= (~nael-infoview-pin-copy~) opens an additional pinned view at point, while the existing one keeps following.
 - Inside an info view, =p= pins or unpins, =P= opens a pinned copy, =u= makes a pinned view follow point again, =RET= jumps to the view's location, =g= re-queries the language server and =q= closes the window.
 - Content that no longer describes the location — while Lean is still answering, or where there is no tactic state — stays in place, dimmed, instead of disappearing.
+- The /Messages/ section, after the goals, shows Lean's diagnostics on the line of point — errors, warnings and information such as the output of =#check= or =#eval= — each headed by its position and severity, with expressions and goals rendered like the goals above.  A diagnostic spanning several lines, such as the =unsolved goals= of a whole proof, shows on each of them.  The section updates as Lean elaborates or after edits, even while point rests, and disappears on lines without messages.
+- Traces (=set_option trace.… true=) show as headings such as =▶ [Meta.synthInstance] ✅️ Inhabited Nat=.  =TAB=, =RET= or a click on a heading expands or collapses it in place; children that Lean has not sent yet are fetched when first expanded.
 - Goals are Lean's /interactive goals/, as in VS Code: each goal shows its case label, its hypotheses (several with the same type on one line, a ~let~ with its value after ~:=~) and its target after =⊢= (=|= in ~conv~ mode), in Lean's own line breaks and indentation.  Goal diffs are highlighted: in green what the last tactic changed or added, in red what the next one will change or remove.  Moving point over a goal highlights the subexpression at point.
 
 Elaboration progress:
@@ -137,6 +139,8 @@ A window above or below others is resized per ~nael-infoview-window-resize~: by 
 The faces of goals are in the customization group ~nael-infoview-lean~: ~nael-infoview-lean-case~, ~nael-infoview-lean-goal-prefix~, ~nael-infoview-lean-hyp-name~, ~nael-infoview-lean-instance-name~ (type-class instances), ~nael-infoview-lean-type-name~ (hypotheses that are types), ~nael-infoview-lean-inserted~ and ~nael-infoview-lean-removed~ (goals and hypotheses that a tactic adds or removes), one face per kind of subexpression diff (~nael-infoview-lean-was-changed~, ~nael-infoview-lean-will-change~ and so on), and ~nael-infoview-lean-subexpr-highlight~ for the subexpression at point, which ~nael-infoview-lean-highlight-subexpr~ turns off.  The width at which Lean breaks lines is the server's option =format.width=.
 
 ~nael-infoview-dim-delay~, 0.3 seconds by default, is how long a section may wait for the language server before it is dimmed as outdated.
+
+~nael-rpc-has-widgets~, =t= by default, makes Nael's LSP clients send Lean the initialization option =hasWidgets=, without which the messages of the Messages section are plain text, without expandable traces.  The option has a cost: Lean then replaces each trace in the diagnostics that Flymake shows by the placeholder =(trace)=, which Nael rewrites to a note pointing to the info view.  Set it to =nil=, and restart the server, to have Flymake show traces in full instead.  The faces of messages are ~nael-infoview-lean-error~, ~nael-infoview-lean-warning~, ~nael-infoview-lean-information~, ~nael-infoview-lean-hint~, ~nael-infoview-lean-message-position~, ~nael-infoview-lean-trace-class~ and ~nael-infoview-lean-trace-indicator~; ~nael-infoview-lean-trace-indicators~ sets the fold indicators.
 
 The info view is not specific to Lean: each section comes from a /source/ registered with ~nael-infoview-define-source~, and ~nael-infoview-sources-alist~ maps major modes to the sources they show.
 
@@ -259,6 +263,7 @@ Since version 30 from 2025, Emacs' popular ~use-package~ macro supports a =:vc= 
 
 - New: An info view for the tactic state and the expected type at point, replacing ElDoc for this purpose; see the /Info view/ sections of the /Usage/ and /Configuration/ chapters.  It updates about 0.1 seconds after point comes to rest instead of ElDoc's 0.5 seconds, never displays a goal for a position point has already left, keeps its size, and can be pinned to a location with =C-c C-p=.  Set ~nael-prepare-infoview~ to =nil= to keep using ElDoc.
 - The info view shows Lean's interactive goals (the RPC procedures ~Lean.Widget.getInteractiveGoals~ and ~getInteractiveTermGoal~) instead of plain text: hypotheses, targets, case labels, ~let~ values and goal diffs keep their structure and the server's formatting, and each subexpression carries its information from the server for features to come, such as hovering over a subterm.  Lean's remote procedure calls are implemented in ~nael-rpc~, for Eglot and lsp-mode alike.
+- New: A /Messages/ section in the info view shows the diagnostics on the line of point from Lean's interactive diagnostics (~Lean.Widget.getInteractiveDiagnostics~), with expressions, goals and expandable traces whose children are fetched on demand.  Nael now sends Lean the initialization option =hasWidgets=; see ~nael-rpc-has-widgets~.
 - New key bindings in ~nael-mode-map~: =C-c C-p= (~nael-infoview-pin~), =C-c M-p= (~nael-infoview-pin-copy~) and =C-c C-v= (~nael-infoview-display~).
 - Requests for the tactic state and the expected type that ElDoc issues are now cancelled when superseded, and their answers are dropped when point has moved on.
 - New: While the Lean server elaborates a buffer, its progress is shown in the mode line, the lines not yet elaborated are shaded, and a bar marks them in the fringe; see the /Elaboration progress/ sections of the /Usage/ and /Configuration/ chapters.

@@ -41,6 +41,13 @@
 ;; it no longer needs the references; `nael-rpc-retain' adds an owner.
 ;; Releases are batched into one notification per session.  Results
 ;; that arrive after their call was cancelled are disposed of here.
+;; `nael-rpc-adopt' ties the lifetime of a further result, such as the
+;; lazily fetched children of a trace, to the result it came from.
+;;
+;; The file also holds what LSP clients share about Lean's interactive
+;; diagnostics: the option `nael-rpc-has-widgets', the hook
+;; `nael-rpc-diagnostics-functions' and the description of the trace
+;; placeholders in plain diagnostics.
 
 ;;; Code:
 
@@ -65,6 +72,24 @@ The Lean server drops a session that it has not heard of for about
 The references released in the meantime are sent in one notification
 per session."
   :type 'number
+  :group 'nael-rpc)
+
+(defcustom nael-rpc-has-widgets t
+  "Whether to ask the Lean server for interactive messages.
+If non-nil, Nael's LSP clients send the initialization option
+`hasWidgets', so that the messages that
+`Lean.Widget.getInteractiveDiagnostics' returns keep their structure:
+expressions, goals and expandable traces, which the info view's
+Messages section shows.  If nil, those messages are plain text.
+
+The server then renders each trace of a diagnostic as the placeholder
+\"(trace)\" in the plain diagnostics that Flymake shows; Nael replaces
+these with a pointer to the info view, see
+`nael-rpc-describe-trace-placeholders'.  Without the option, Flymake
+shows the traces in full instead.
+
+The option is read when the server starts: restart it after a change."
+  :type 'boolean
   :group 'nael-rpc)
 
 (defconst nael-rpc-needs-reconnect -32900
@@ -321,9 +346,12 @@ return a function that forgets OK and FAIL, for cancellation."
   "The result of a remote procedure call.
 `value' is the JSON result, `refs' the references in it that are
 still held, `params' the TextDocumentPositionParams of the call, for
-further calls about the same references; see `nael-rpc-call-at'."
+further calls about the same references; see `nael-rpc-call-at'.
+`dependents' are the results disposed of along with this one; see
+`nael-rpc-adopt'."
   session value refs params
-  (owners 1))
+  (owners 1)
+  dependents)
 
 (defun nael-rpc-result-live-p (result)
   "Return non-nil if RESULT's references can still be used in calls."
@@ -347,7 +375,23 @@ Releasing references of a dropped session does nothing."
     (when (zerop (cl-decf (nael-rpc-result-owners result)))
       (nael-rpc--release (nael-rpc-result-session result)
                          (nael-rpc-result-refs result))
-      (setf (nael-rpc-result-refs result) nil))))
+      (setf (nael-rpc-result-refs result) nil)
+      (let ((dependents (nreverse (nael-rpc-result-dependents result))))
+        (setf (nael-rpc-result-dependents result) nil)
+        (mapc #'nael-rpc-dispose dependents)))))
+
+(defun nael-rpc-adopt (parent child)
+  "Make PARENT the owner of CHILD, another `nael-rpc-result'.
+CHILD is disposed of once PARENT has no owner left.  This is for the
+results of calls made with `nael-rpc-call-at' about PARENT's
+references, such as the children of a trace, whose references are
+needed exactly as long as PARENT's.  The caller gives up its
+ownership of CHILD.  If PARENT has no owner left already, dispose of
+CHILD now and return nil; otherwise return non-nil."
+  (if (> (nael-rpc-result-owners parent) 0)
+      (progn (push child (nael-rpc-result-dependents parent)) t)
+    (nael-rpc-dispose child)
+    nil))
 
 (defun nael-rpc--release (session refs)
   "Queue the release of REFS of SESSION."
@@ -474,6 +518,45 @@ are as for `nael-rpc-call'."
                       (nael-rpc-result-params result) nil done)
     (funcall done 'error "RPC session closed")
     nil))
+
+;;;; Diagnostics
+
+;; `Lean.Widget.getInteractiveDiagnostics' answers at once with the
+;; diagnostics the server has so far, without waiting for the requested
+;; lines to be elaborated; the client is expected to call it again
+;; whenever the plain diagnostics change (see `handleGetInteractive
+;; DiagnosticsRequest' in Lean's Server/FileWorker.lean).  LSP clients
+;; tell their users about such changes through this hook.
+
+(defvar nael-rpc-diagnostics-functions nil
+  "Functions called when a document's diagnostics may have changed.
+Each is called with the buffer of the document, after the server has
+published diagnostics for it and when it finishes processing it.
+Nael's LSP clients run it, see `nael-rpc-diagnostics-changed'.")
+
+(defun nael-rpc-diagnostics-changed (buffer)
+  "Run `nael-rpc-diagnostics-functions' with BUFFER, if live."
+  (when (buffer-live-p buffer)
+    (with-demoted-errors "Error in `nael-rpc-diagnostics-functions': %S"
+      (run-hook-with-args 'nael-rpc-diagnostics-functions buffer))))
+
+(defun nael-rpc-describe-trace-placeholders (message)
+  "Return MESSAGE, a plain diagnostic message, with traces described.
+When the client announces `hasWidgets' (see `nael-rpc-has-widgets'),
+the server replaces each trace of a message by \"(trace)\" in the
+plain diagnostics, those that Flymake shows.  Replace each run of these
+by a note that says where the traces can be read."
+  (if (not (string-search "(trace)" message))
+      message
+    (replace-regexp-in-string
+     "\\(?:(trace)\\)+"
+     (lambda (run)
+       (let ((n (/ (length run) (length "(trace)"))))
+         (if (= n 1)
+             "[a trace: expand it in the info view's Messages]"
+           (format "[%d traces: expand them in the info view's Messages]"
+                   n))))
+     message t t)))
 
 (provide 'nael-rpc)
 

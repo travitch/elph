@@ -25,6 +25,7 @@
 ;;; Code:
 
 (require 'eglot)
+(require 'subr-x)
 (require 'treesit)
 
 (require 'nael)
@@ -336,13 +337,68 @@ changed and a newer report is due.  See `nael-progress-update'."
           (add-hook 'eglot-managed-mode-hook
                     #'nael-eglot--progress-when-managed nil t)
           (nael-progress-update
-           buffer (nael-progress-ranges-from-lsp processing)))))))
+           buffer (nael-progress-ranges-from-lsp processing))
+          (when (seq-empty-p processing)
+            (nael-rpc-diagnostics-changed buffer)))))))
 
-;; The initialization option `hasWidgets' is deliberately not sent:
-;; with it, Lean renders each trace node of a diagnostic's message
-;; as the mere placeholder "(trace)" in `textDocument/publishDiagnostics',
-;; which is what Eglot shows, since widget clients are expected to
-;; fetch the interactive message instead.
+;; The initialization option `hasWidgets' (see `nael-rpc-has-widgets')
+;; makes Lean keep the structure of messages for
+;; `Lean.Widget.getInteractiveDiagnostics': without it, they are mere
+;; text, without expressions, goals or expandable traces.  With it,
+;; Lean renders each trace in `textDocument/publishDiagnostics', which
+;; is what Flymake shows, as the placeholder "(trace)", since widget
+;; clients are expected to fetch the interactive message instead.  The
+;; method below replaces these placeholders with a pointer to the info
+;; view, and tells the info view that diagnostics changed.
+
+(cl-defmethod eglot-initialization-options ((server nael-eglot-server))
+  "Add `hasWidgets' to the initialization options of SERVER.
+See `nael-rpc-has-widgets'.  An explicit `hasWidgets' among the
+options of `nael-eglot-contact' takes precedence."
+  (let ((options (cl-call-next-method server)))
+    (cond
+     ((not nael-rpc-has-widgets) options)
+     ((and (hash-table-p options) (hash-table-empty-p options))
+      (list :hasWidgets t))
+     ((hash-table-p options)
+      (if (or (gethash "hasWidgets" options) (gethash :hasWidgets options)
+              (gethash 'hasWidgets options))
+          options
+        (let ((copy (copy-hash-table options)))
+          (puthash (if (cl-some #'stringp (hash-table-keys options))
+                       "hasWidgets" 'hasWidgets)
+                   t copy)
+          copy)))
+     ((and (consp options) (keywordp (car options)))
+      (if (plist-member options :hasWidgets) options
+        (append options (list :hasWidgets t))))
+     (t options))))
+
+(cl-defmethod eglot-handle-notification
+  ((server nael-eglot-server) (method (eql textDocument/publishDiagnostics))
+   &rest args &key uri diagnostics &allow-other-keys)
+  "Handle the diagnostics that SERVER publishes for the document URI.
+Describe the trace placeholders in DIAGNOSTICS for Flymake (see
+`nael-rpc-describe-trace-placeholders'), let Eglot handle them, and
+run `nael-rpc-diagnostics-functions'.  METHOD and ARGS are passed on."
+  (when nael-rpc-has-widgets
+    (setq args (plist-put
+                (copy-sequence args) :diagnostics
+                (vconcat
+                 (seq-map (lambda (diagnostic)
+                            (let ((message (plist-get diagnostic :message)))
+                              (if (stringp message)
+                                  (plist-put (copy-sequence diagnostic)
+                                             :message
+                                             (nael-rpc-describe-trace-placeholders
+                                              message))
+                                diagnostic)))
+                          diagnostics)))))
+  (apply #'cl-call-next-method server method args)
+  (when-let* ((uri)
+              (path (expand-file-name (eglot-uri-to-path uri)))
+              (buffer (eglot--find-buffer-visiting server path)))
+    (nael-rpc-diagnostics-changed buffer)))
 
 (defcustom nael-eglot-contact (list "lake" "serve")
   "Contact for Eglot server program for `nael-mode'.
