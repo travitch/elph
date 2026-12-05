@@ -72,6 +72,7 @@
 (declare-function nael-eglot-configure-when-managed "nael-eglot" ())
 (declare-function nael-lsp-configure-when-managed "nael-lsp" ())
 (declare-function nael-infoview-display "nael-infoview" ())
+(declare-function nael-infoview-toggle "nael-infoview" ())
 (declare-function nael-infoview-pin "nael-infoview" ())
 (declare-function nael-infoview-pin-copy "nael-infoview" ())
 (declare-function nael-infoview-lean-when-managed "nael-infoview-lean" ())
@@ -1150,6 +1151,7 @@ and off when it stops.  ElDoc keeps showing everything else."
   "C-c C-e" #'eglot
   "C-c C-k" #'nael-abbrev-help
   "C-c C-p" #'nael-infoview-pin
+  "C-c C-t" #'nael-infoview-toggle
   "C-c M-p" #'nael-infoview-pin-copy
   "C-c C-v" #'nael-infoview-display)
 

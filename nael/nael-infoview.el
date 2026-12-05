@@ -674,6 +674,33 @@ first if needed."
     (nael-infoview--relocate view buffer (nael-infoview--source-point buffer))
     (nael-infoview--schedule-all view t)))
 
+(defvar nael-infoview--hidden-pinned nil
+  "The pinned views that `nael-infoview-toggle' last hid.")
+
+;;;###autoload
+(defun nael-infoview-toggle ()
+  "Hide every displayed view, or, if none is, display them again.
+Hiding keeps the views' buffers.  Displaying shows the following view,
+brought up to date with point, and the pinned views that were hidden."
+  (interactive)
+  (let ((shown (cl-remove-if-not
+                #'nael-infoview--visible-p
+                (cons nael-infoview--following nael-infoview--pinned))))
+    (if shown
+        (progn
+          (setq nael-infoview--hidden-pinned
+                (remq nael-infoview--following shown))
+          (dolist (view shown)
+            (dolist (window (get-buffer-window-list
+                             (nael-infoview--view-buffer view) nil t))
+              (quit-restore-window window))))
+      (nael-infoview-display)
+      (dolist (view (reverse nael-infoview--hidden-pinned))
+        (when (and (nael-infoview--live-p view)
+                   (memq view nael-infoview--pinned))
+          (nael-infoview--display-pinned (nael-infoview--view-buffer view))))
+      (setq nael-infoview--hidden-pinned nil))))
+
 ;;;###autoload
 (defun nael-infoview-pin ()
   "Pin the following view, or, if there is none, follow point again.
