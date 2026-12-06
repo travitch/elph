@@ -76,7 +76,9 @@ Navigation:
 Indentation:
 
 - =TAB= (~indent-for-tab-command~) indents the current line, =C-M-\= (~indent-region~) the active region.
-- Nael indents from the parse tree, not from a set of regular expressions.  Where the grammar cannot make sense of a construct — Lean's ~for~ and ~while~ loops, for example, are not modeled by it — the affected lines are left exactly as you wrote them, since Lean's indentation is significant and a wrong guess would change what your code means.
+- Pressing =TAB= again right away moves the line on to the next plausible column, from the deepest to column 0, and around again.  After the last line of a nested block, it is up to you which enclosing block the next line belongs to, and no parser can tell before you have written it.
+- Nael indents from the parse tree, not from a set of regular expressions.  Each top-level command is parsed on its own for this, so that a construct the grammar misparses does not disturb the commands after it.  Where the grammar cannot make sense of a construct — Lean's ~for~ and ~while~ loops, for example, are not modeled by it — the affected lines are left exactly as you wrote them, since Lean's indentation is significant and a wrong guess would change what your code means.
+- For the same reason, where the Lean server has processed a command without error, =C-M-\= and electric indentation leave its lines alone until you change them: Lean accepted their columns.  An explicit =TAB= on a line still indents it.
 
 Comments:
 
@@ -152,7 +154,11 @@ theorem foo (n : Nat) :
 
 Set it to the value of ~nael-indent-offset~ to indent both alike, as some projects prefer.
 
-Both options are marked safe for file- and directory-local variables, so a project can carry its own convention in its =.dir-locals.el=.
+~nael-indent-cycle~, =t= by default, makes a repeated =TAB= cycle through the columns of the enclosing blocks.  The commands that cycle when repeated are those of ~nael-indent-cycle-commands~.
+
+~nael-indent-keep-checked~, =t= by default, makes indentation leave alone the lines of commands that the Lean server has processed without error, as long as they have not changed since.  Set it to =nil= to have =C-M-\= reindent such lines too.
+
+These options are marked safe for file- and directory-local variables, so a project can carry its own convention in its =.dir-locals.el=.
 
 ** Info view
 
@@ -314,6 +320,9 @@ Since version 30 from 2025, Emacs' popular ~use-package~ macro supports a =:vc= 
 ** Unreleased
 
 - Nael now requires Emacs version 31.1 (instead of 30.1).
+- New: Repeating =TAB= cycles the line through the columns of the enclosing blocks; see ~nael-indent-cycle~.
+- New: Indentation leaves alone the lines of commands that the Lean server has accepted, unless you indent a line explicitly with =TAB=; see ~nael-indent-keep-checked~.
+- Changed: Indentation parses each top-level command on its own, so that a misparsed command no longer disturbs the ones after it.  The later tactics of a block, and the later elements of a =do= block, align with the earlier ones, and the first line of a =by= or =do= block indents from the line that opens the block, rather than from the declaration around it, unless that line ended before the block, as a wrapped signature ends with its ~:=~.
 - Changed: Unicode symbols are typed with the input method =Nael=, built on Quail, which replaces the Abbrev tables and Skeletons of ~nael-abbrev~ and ~nael-skeleton~.  It is active in Nael buffers by default; see ~nael-input-method~ and ~nael-input-method-activate~.  Abbreviations translate as they are typed, without a space or newline after them, =\\= inserts a backslash, and Emacs' help for input methods (=C-h C-\=, =C-u C-x ==) lists them.  =C-c C-a= now toggles the input method, =C-c C-k= is now ~nael-input-help~, and ~nael-abbrev-capf~ is replaced by ~cape-nael~, which Nael derives with the optional dependency Cape if it is installed; see ~nael-input-capf~.
 - New: ~hs-minor-mode~ folds the proofs of theorems, with the help of the Lean server's document symbols (=textDocument/documentSymbol=) once it has elaborated the file; see ~nael-fold-hideshow~.
 - New: An info view for the tactic state and the expected type at point, replacing ElDoc for this purpose; see the /Info view/ sections of the /Usage/ and /Configuration/ chapters.  It updates about 0.1 seconds after point comes to rest instead of ElDoc's 0.5 seconds, never displays a goal for a position point has already left, keeps its size, and can be pinned to a location with =C-c C-p=.  Set ~nael-prepare-infoview~ to =nil= to keep using ElDoc.

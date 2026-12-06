@@ -29,6 +29,7 @@
 (require 'lsp-mode)
 
 (require 'nael)
+(require 'nael-checked)
 (require 'nael-eglot)
 (require 'nael-progress)
 (require 'nael-restart)

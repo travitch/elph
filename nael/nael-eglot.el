@@ -33,6 +33,7 @@
 (require 'treesit)
 
 (require 'nael)
+(require 'nael-checked)
 (require 'nael-progress)
 (require 'nael-restart)
 (require 'nael-rpc)

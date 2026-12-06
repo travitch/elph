@@ -189,7 +189,11 @@ Indentation:
 @item
 @samp{TAB} (@code{indent-for-tab-command}) indents the current line@comma{} @samp{C-M-\} (@code{indent-region}) the active region.
 @item
-Nael indents from the parse tree@comma{} not from a set of regular expressions.  Where the grammar cannot make sense of a construct — Lean's @code{for} and @code{while} loops@comma{} for example@comma{} are not modeled by it — the affected lines are left exactly as you wrote them@comma{} since Lean's indentation is significant and a wrong guess would change what your code means.
+Pressing @samp{TAB} again right away moves the line on to the next plausible column@comma{} from the deepest to column 0@comma{} and around again.  After the last line of a nested block@comma{} it is up to you which enclosing block the next line belongs to@comma{} and no parser can tell before you have written it.
+@item
+Nael indents from the parse tree@comma{} not from a set of regular expressions.  Each top-level command is parsed on its own for this@comma{} so that a construct the grammar misparses does not disturb the commands after it.  Where the grammar cannot make sense of a construct — Lean's @code{for} and @code{while} loops@comma{} for example@comma{} are not modeled by it — the affected lines are left exactly as you wrote them@comma{} since Lean's indentation is significant and a wrong guess would change what your code means.
+@item
+For the same reason@comma{} where the Lean server has processed a command without error@comma{} @samp{C-M-\} and electric indentation leave its lines alone until you change them: Lean accepted their columns.  An explicit @samp{TAB} on a line still indents it.
 @end itemize
 
 Comments:
@@ -299,7 +303,11 @@ theorem foo (n : Nat) :
 
 Set it to the value of @code{nael-indent-offset} to indent both alike@comma{} as some projects prefer.
 
-Both options are marked safe for file- and directory-local variables@comma{} so a project can carry its own convention in its @samp{.dir-locals.el}.
+@code{nael-indent-cycle}@comma{} @samp{t} by default@comma{} makes a repeated @samp{TAB} cycle through the columns of the enclosing blocks.  The commands that cycle when repeated are those of @code{nael-indent-cycle-commands}.
+
+@code{nael-indent-keep-checked}@comma{} @samp{t} by default@comma{} makes indentation leave alone the lines of commands that the Lean server has processed without error@comma{} as long as they have not changed since.  Set it to @samp{nil} to have @samp{C-M-\} reindent such lines too.
+
+These options are marked safe for file- and directory-local variables@comma{} so a project can carry its own convention in its @samp{.dir-locals.el}.
 
 @node Info view
 @section Info view
@@ -500,6 +508,12 @@ Since version 30 from 2025@comma{} Emacs' popular @code{use-package} macro suppo
 @itemize
 @item
 Nael now requires Emacs version 31.1 (instead of 30.1).
+@item
+New: Repeating @samp{TAB} cycles the line through the columns of the enclosing blocks; see @code{nael-indent-cycle}.
+@item
+New: Indentation leaves alone the lines of commands that the Lean server has accepted@comma{} unless you indent a line explicitly with @samp{TAB}; see @code{nael-indent-keep-checked}.
+@item
+Changed: Indentation parses each top-level command on its own@comma{} so that a misparsed command no longer disturbs the ones after it.  The later tactics of a block@comma{} and the later elements of a @samp{do} block@comma{} align with the earlier ones@comma{} and the first line of a @samp{by} or @samp{do} block indents from the line that opens the block@comma{} rather than from the declaration around it@comma{} unless that line ended before the block@comma{} as a wrapped signature ends with its @code{:=}.
 @item
 Changed: Unicode symbols are typed with the input method @samp{Nael}@comma{} built on Quail@comma{} which replaces the Abbrev tables and Skeletons of @code{nael-abbrev} and @code{nael-skeleton}.  It is active in Nael buffers by default; see @code{nael-input-method} and @code{nael-input-method-activate}.  Abbreviations translate as they are typed@comma{} without a space or newline after them@comma{} @samp{\\} inserts a backslash@comma{} and Emacs' help for input methods (@samp{C-h C-\}@comma{} @samp{C-u C-x =}) lists them.  @samp{C-c C-a} now toggles the input method@comma{} @samp{C-c C-k} is now @code{nael-input-help}@comma{} and @code{nael-abbrev-capf} is replaced by @code{cape-nael}@comma{} which Nael derives with the optional dependency Cape if it is installed; see @code{nael-input-capf}.
 @item

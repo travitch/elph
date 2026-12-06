@@ -280,12 +280,23 @@ Language Server Protocol (LSP):
 
    • ‘TAB’ (‘indent-for-tab-command’) indents the current line, ‘C-M-\’
      (‘indent-region’) the active region.
+   • Pressing ‘TAB’ again right away moves the line on to the next
+     plausible column, from the deepest to column 0, and around again.
+     After the last line of a nested block, it is up to you which
+     enclosing block the next line belongs to, and no parser can tell
+     before you have written it.
    • Nael indents from the parse tree, not from a set of regular
-     expressions.  Where the grammar cannot make sense of a construct —
-     Lean's ‘for’ and ‘while’ loops, for example, are not modeled by it
-     — the affected lines are left exactly as you wrote them, since
-     Lean's indentation is significant and a wrong guess would change
-     what your code means.
+     expressions.  Each top-level command is parsed on its own for this,
+     so that a construct the grammar misparses does not disturb the
+     commands after it.  Where the grammar cannot make sense of a
+     construct — Lean's ‘for’ and ‘while’ loops, for example, are not
+     modeled by it — the affected lines are left exactly as you wrote
+     them, since Lean's indentation is significant and a wrong guess
+     would change what your code means.
+   • For the same reason, where the Lean server has processed a command
+     without error, ‘C-M-\’ and electric indentation leave its lines
+     alone until you change them: Lean accepted their columns.  An
+     explicit ‘TAB’ on a line still indents it.
 
    Comments:
 
@@ -454,8 +465,18 @@ that the two can be told apart:
    Set it to the value of ‘nael-indent-offset’ to indent both alike, as
 some projects prefer.
 
-   Both options are marked safe for file- and directory-local variables,
-so a project can carry its own convention in its ‘.dir-locals.el’.
+   ‘nael-indent-cycle’, ‘t’ by default, makes a repeated ‘TAB’ cycle
+through the columns of the enclosing blocks.  The commands that cycle
+when repeated are those of ‘nael-indent-cycle-commands’.
+
+   ‘nael-indent-keep-checked’, ‘t’ by default, makes indentation leave
+alone the lines of commands that the Lean server has processed without
+error, as long as they have not changed since.  Set it to ‘nil’ to have
+‘C-M-\’ reindent such lines too.
+
+   These options are marked safe for file- and directory-local
+variables, so a project can carry its own convention in its
+‘.dir-locals.el’.
 
 
 File: nael.info,  Node: Info view,  Next: Elaboration progress,  Prev: Indentation,  Up: Configuration
@@ -819,6 +840,18 @@ File: nael.info,  Node: Unreleased,  Next: Version 090 from 2026-10-07,  Up: Cha
 ==============
 
    • Nael now requires Emacs version 31.1 (instead of 30.1).
+   • New: Repeating ‘TAB’ cycles the line through the columns of the
+     enclosing blocks; see ‘nael-indent-cycle’.
+   • New: Indentation leaves alone the lines of commands that the Lean
+     server has accepted, unless you indent a line explicitly with
+     ‘TAB’; see ‘nael-indent-keep-checked’.
+   • Changed: Indentation parses each top-level command on its own, so
+     that a misparsed command no longer disturbs the ones after it.  The
+     later tactics of a block, and the later elements of a ‘do’ block,
+     align with the earlier ones, and the first line of a ‘by’ or ‘do’
+     block indents from the line that opens the block, rather than from
+     the declaration around it, unless that line ended before the block,
+     as a wrapped signature ends with its ‘:=’.
    • Changed: Unicode symbols are typed with the input method ‘Nael’,
      built on Quail, which replaces the Abbrev tables and Skeletons of
      ‘nael-abbrev’ and ‘nael-skeleton’.  It is active in Nael buffers by
@@ -1028,31 +1061,31 @@ Tag Table:
 Node: Top192
 Node: Get Started3437
 Node: Usage4033
-Node: Configuration14447
-Node: Grammar15334
-Node: Highlighting16470
-Node: Semantic highlighting17373
-Node: Indentation20811
-Node: Info view21594
-Node: Elaboration progress26275
-Node: Restarting files27824
-Node: Input method29686
-Node: Installation31334
-Node: Installation from Melpa32212
-Node: Installation from Sources33248
-Node: Manual Installation33656
-Node: Installation via package-vc34592
-Ref: Installation via package-vc-selected-packages35265
-Ref: Installation via use-package vc36362
-Node: Changelog37180
-Node: Unreleased37702
-Node: Version 090 from 2026-10-0743020
-Node: Version 082 from 2026-02-2245450
-Node: Version 080 from 2026-12-1645846
-Node: Version 070 from 2025-12-1546491
-Node: Version 062 from 2025-11-3047090
-Node: Version 060 from 2025-11-3047443
-Node: License and Maintenance48541
+Node: Configuration15173
+Node: Grammar16060
+Node: Highlighting17196
+Node: Semantic highlighting18099
+Node: Indentation21537
+Node: Info view22798
+Node: Elaboration progress27479
+Node: Restarting files29028
+Node: Input method30890
+Node: Installation32538
+Node: Installation from Melpa33416
+Node: Installation from Sources34452
+Node: Manual Installation34860
+Node: Installation via package-vc35796
+Ref: Installation via package-vc-selected-packages36469
+Ref: Installation via use-package vc37566
+Node: Changelog38384
+Node: Unreleased38906
+Node: Version 090 from 2026-10-0745040
+Node: Version 082 from 2026-02-2247470
+Node: Version 080 from 2026-12-1647866
+Node: Version 070 from 2025-12-1548511
+Node: Version 062 from 2025-11-3049110
+Node: Version 060 from 2025-11-3049463
+Node: License and Maintenance50561
 
 End Tag Table
 

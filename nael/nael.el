@@ -792,15 +792,23 @@ include a nested block; `app' stays for the term-level case, even though
 its children are a function and its arguments in every other context.")
 
 (defconst nael--anchor-regexp
-  (rx bos (or "by" "calc" "decreasing_by" "do_block" "match"
-              "tactic_focus" "tactic_paren" "where_decls"
+  (rx bos (or "by" "calc" "decreasing_by" "do_block" "match" "match_alt"
+              "tactic_alt" "tactic_focus" "tactic_paren" "where_decls"
               "where_struct")
       eos)
   "Regular expression matching nodes that set an indentation base.
 
 Unlike the nodes of `nael--statement-parent-regexp', these do so even
 when their own parent is in the middle of a construct, because a block
-that opens a line indents its contents relative to itself.")
+that opens a line indents its contents relative to itself.  That
+includes the alternatives of a definition by pattern matching, whose
+blocks indent from their `|':
+
+  def f : List Nat → IO Unit
+    | [] => pure ()
+    | x :: xs => do
+      IO.println x
+      f xs")
 
 (defun nael--indent-standalone-p (node)
   "Return non-nil if NODE is the first thing on its line."
@@ -840,6 +848,88 @@ part of the statement that `theorem' begins, and indents from there."
         (setq anchor (treesit-node-start node)))
       (setq node (treesit-node-parent node)))
     (or anchor (point-min))))
+
+(defconst nael--sequence-regexp
+  (rx bos (or "by" "do_block" "tactic_focus" "tactic_paren") eos)
+  "Regular expression matching nodes whose children form a block.
+
+Lean lays such a block out by its first element: every later element
+that begins a line has to begin in the very same column (Lean's
+`colEq'), however deep the block itself is nested.")
+
+(defun nael--indent-line-head (pos parser)
+  "Return the node that begins the line of POS in the tree of PARSER, or nil.
+That is the largest node that starts where the line's text does, short
+of the root.  A keyword there, such as the `else' of an `if', stands
+for the construct it belongs to, so its parent is returned instead."
+  (let* ((root (treesit-parser-root-node parser))
+         (bol (save-excursion (goto-char pos) (back-to-indentation) (point)))
+         (leaf (treesit-node-at bol parser))
+         (head (and leaf
+                    (= (treesit-node-start leaf) bol)
+                    (treesit-parent-while
+                     leaf (lambda (node)
+                            (and (= (treesit-node-start node) bol)
+                                 (not (treesit-node-eq node root))))))))
+    (if (and head (not (treesit-node-check head 'named)))
+        (treesit-node-parent head)
+      head)))
+
+(defun nael--indent-block-anchor (node parent &rest rest)
+  "Return where the first element of block PARENT is indented from.
+
+PARENT is a `by' or `do' block, and NODE its first element on a line of
+its own.  Lean style indents that one step past the line where the
+block opens, if what begins that line also contains the block:
+
+  append_inj h <| Nat.add_right_cancel <| by
+    simp at h
+
+  if h : n < l.length then by
+    simp_all
+
+Otherwise the line has ended before the block opened, as a wrapped
+signature ends with its `:=', and the block belongs to the statement
+around it instead; see `nael--indent-anchor':
+
+  theorem foo (n : Nat) :
+      0 < n + 1 := by
+    omega
+
+If the line begins with the `·' of a focused goal, the step counts from
+the tactic after it.  Where the parser could not make sense of what
+begins the line, trust the line.  REST is passed on."
+  (let* ((head (nael--indent-line-head (treesit-node-start parent)
+                                       (treesit-node-parser parent))))
+    (if (and head
+             (or (equal (treesit-node-type head) "ERROR")
+                 (>= (treesit-node-end head) (treesit-node-end parent))))
+        (save-excursion
+          ;; Not the start of HEAD, which may be on an earlier line.
+          (goto-char (treesit-node-start parent))
+          (back-to-indentation)
+          (if (looking-at "[·.][[:blank:]]+")
+              (match-end 0)
+            (point)))
+      (apply #'nael--indent-anchor node parent rest))))
+
+(defun nael--indent-prev-element (node parent &rest _)
+  "Return the element of block PARENT before NODE that begins a line, or nil.
+PARENT is a node of `nael--sequence-regexp'.  Comments do not count:
+they may sit in any column."
+  (when (and node parent
+             (string-match-p nael--sequence-regexp (treesit-node-type parent)))
+    (let ((sibling (treesit-node-prev-sibling node t)))
+      (while (and sibling
+                  (or (string-match-p nael--text-regexp
+                                      (treesit-node-type sibling))
+                      (not (nael--indent-standalone-p sibling))))
+        (setq sibling (treesit-node-prev-sibling sibling t)))
+      sibling)))
+
+(defun nael--indent-prev-element-start (node parent &rest _)
+  "Return the start of the `nael--indent-prev-element' of NODE in PARENT."
+  (treesit-node-start (nael--indent-prev-element node parent)))
 
 ;; Note that the regular expressions of `node-is', `parent-is' and
 ;; `n-p-gp' are not anchored, so each of them has to anchor itself.
@@ -891,11 +981,17 @@ part of the statement that `theorem' begins, and indents from there."
      ((n-p-gp nil ,(rx bos (or "match_alt" "tactic_alt") eos) nil)
       parent-bol nael-indent-offset)
 
-     ;; Tactic blocks (`by') and monadic blocks (`do').  Both usually
-     ;; open at the end of a line, so anchor on the statement that
-     ;; encloses them; see `nael--indent-anchor'.
+     ;; A block's later elements align with an earlier one on a line of
+     ;; its own, which is where Lean requires them to be, wherever the
+     ;; block itself starts; see `nael--sequence-regexp'.
+     (nael--indent-prev-element nael--indent-prev-element-start 0)
+
+     ;; The first element of a tactic block (`by') or monadic block
+     ;; (`do').  Both usually open at the end of a line, so anchor on
+     ;; that line or on the statement around it; see
+     ;; `nael--indent-block-anchor'.
      ((parent-is ,nael--block-regexp)
-      nael--indent-anchor nael-indent-offset)
+      nael--indent-block-anchor nael-indent-offset)
 
      ;; Binders and result types continue a declaration's signature.
      (nael--indent-signature-p
@@ -925,6 +1021,159 @@ part of the statement that `theorem' begins, and indents from there."
 
      (catch-all parent-bol nael-indent-offset)))
   "`treesit-simple-indent-rules' for `nael-mode'.")
+
+;;;;; Commands:
+
+;; Tree-sitter recovers from a parse error by widening the node around
+;; it, and the Lean grammar misparses a good deal of valid Lean, so one
+;; misparsed declaration can disturb the tree of the ones after it.
+;; Nael therefore indents each line by a parse tree of its top-level
+;; command alone, from a parser restricted to the command's extent.
+;; Commands are found lexically, by the lines that begin in column 0,
+;; so that this works without a Lean server and in code it has not
+;; processed yet.
+
+(defconst nael--command-continuation-regexp
+  (rx (or "--" "|"
+          (seq "/-" (not "-"))
+          (seq (or "where" "deriving" "with" "termination_by"
+                   "decreasing_by")
+               symbol-end)))
+  "Regular expression matching column-0 text that does not begin a command.
+
+These are comments other than doc comments, which go with the command
+before them, and the clauses that continue a declaration, which may
+begin in column 0 too:
+
+  def f : Nat → Nat
+  | 0 => 0
+  | n + 1 => n")
+
+(defun nael--command-start-p ()
+  "Return non-nil if the line at point begins a top-level command.
+
+That is a line that begins in column 0, outside of any comment or
+string, with neither a continuation (see
+`nael--command-continuation-regexp') nor the declaration of an
+attribute line or a doc comment right above it, which begin the
+command themselves."
+  (save-excursion
+    (forward-line 0)
+    ;; Not [:space:], which follows the syntax table, where a newline
+    ;; ends a comment rather than being whitespace.
+    (and (looking-at-p "[^ \t\n]")
+         (not (looking-at-p nael--command-continuation-regexp))
+         (not (nth 8 (syntax-ppss)))
+         (not (and (zerop (forward-line -1))
+                   (or (looking-at-p "@\\[")
+                       (progn
+                         (goto-char (line-end-position))
+                         (skip-chars-backward "[:blank:]")
+                         (and (looking-back "-/" (line-beginning-position))
+                              (when-let* ((comment (nth 8 (syntax-ppss
+                                                           (- (point) 2)))))
+                                (goto-char comment)
+                                (looking-at-p "/--"))))))))))
+
+(defun nael--command-bounds (pos)
+  "Return (BEG . END), the extent of the top-level command around POS.
+It runs from the line that begins it, see `nael--command-start-p', to
+the beginning of the next such line, or the end of the buffer."
+  (save-excursion
+    (save-restriction
+      (widen)
+      (goto-char pos)
+      (forward-line 0)
+      (while (and (not (bobp)) (not (nael--command-start-p)))
+        (forward-line -1))
+      (let ((beg (point)))
+        (forward-line 1)
+        (while (and (not (eobp)) (not (nael--command-start-p)))
+          (forward-line 1))
+        (cons beg (point))))))
+
+(defun nael--command-parser (bounds)
+  "Return a Lean parser restricted to BOUNDS, a (BEG . END).
+There is one such parser per buffer, tagged `nael-indent' so that
+`treesit-parser-list' leaves it out and font-lock never sees it.  It
+only reparses when BOUNDS change, so indenting the lines of one command
+in turn parses that command once."
+  (let ((parser (treesit-parser-create 'lean nil nil 'nael-indent))
+        (ranges (list bounds)))
+    ;; Emacs does not keep included ranges up to date with edits, so
+    ;; set them anew from the command's current extent.
+    (unless (equal (treesit-parser-included-ranges parser) ranges)
+      (treesit-parser-set-included-ranges parser ranges))
+    parser))
+
+(defun nael--command-nodes (bol)
+  "Return (NODE . PARENT) for the line at BOL in the tree of its command.
+NODE and PARENT are as `treesit-indent-function' takes them, but from
+the parser of `nael--command-parser' rather than the buffer's."
+  (let* ((parser (nael--command-parser (nael--command-bounds bol)))
+         (root (treesit-parser-root-node parser))
+         (leaf (treesit-node-at bol parser))
+         (node (and leaf
+                    (= (treesit-node-start leaf) bol)
+                    (treesit-parent-while
+                     leaf (lambda (node)
+                            (and (= (treesit-node-start node) bol)
+                                 (not (treesit-node-eq node root))))))))
+    (cons node (if node
+                   (treesit-node-parent node)
+                 (treesit-node-on bol bol parser)))))
+
+;;;;; Protection:
+
+(defcustom nael-indent-keep-checked t
+  "Whether indentation leaves alone the lines that Lean has accepted.
+
+Lean's layout is significant: in code that Lean accepted, every line
+is in a column that works, and moving it can change what the code
+means, say by moving a tactic into or out of a nested block.  If this
+is non-nil, `indent-region', electric indentation and the like leave a
+line alone if the Lean server has processed its command without error
+and the line has not changed since; see `nael-checked-p'.  An explicit
+\\[indent-for-tab-command] on a line still indents it, see
+`nael-indent-cycle', and blank lines are indented anyway.
+
+Without a Lean server, nothing is left alone."
+  :type 'boolean
+  :safe #'booleanp
+  :group 'nael)
+
+(declare-function nael-checked-p "nael-checked" (pos beg end))
+
+(defvar nael--indent-explicit nil
+  "Non-nil while a command indents the current line explicitly.
+`nael-indent-line' binds it for `nael-indent-cycle-commands'.")
+
+(defun nael--indent-protected-p (bol)
+  "Return non-nil if the line at BOL is to be left alone.
+See `nael-indent-keep-checked'."
+  (and nael-indent-keep-checked
+       (not nael--indent-explicit)
+       (not (nael--indent-blank-p nil nil bol))
+       (fboundp 'nael-checked-p)
+       (let ((bounds (nael--command-bounds bol)))
+         (nael-checked-p (save-excursion (goto-char bol) (line-end-position))
+                         (car bounds) (cdr bounds)))))
+
+(defun nael--indent (node parent bol)
+  "Return (ANCHOR . OFFSET) for the line at BOL, by `nael-indent-rules'.
+
+This is the `treesit-indent-function' of `nael-mode'.  It returns
+(nil . nil), which leaves the line alone, if it is protected (see
+`nael-indent-keep-checked').  Otherwise it applies the rules to the
+tree of the line's command alone (see `nael--command-nodes'), and
+falls back to NODE and PARENT, from the buffer's tree, only if there
+is none."
+  (if (nael--indent-protected-p bol)
+      (cons nil nil)
+    (pcase-let ((`(,command-node . ,command-parent) (nael--command-nodes bol)))
+      (if command-parent
+          (treesit-simple-indent command-node command-parent bol)
+        (treesit-simple-indent node parent bol)))))
 
 ;;;;; Cycling:
 
@@ -1027,8 +1276,11 @@ while both still hold.")
 (defun nael-indent-line ()
   "Indent the current line; cycle through the candidates on repetition.
 This is the `indent-line-function' of `nael-mode'.  See
-`nael-indent-cycle'."
-  (let* ((bol (line-beginning-position))
+`nael-indent-cycle'.  The commands of `nael-indent-cycle-commands'
+indent even a line that `nael-indent-keep-checked' protects."
+  (let* ((nael--indent-explicit
+          (memq this-command nael-indent-cycle-commands))
+         (bol (line-beginning-position))
          (state nael--indent-cycle-state)
          (candidates
           (if (and nael-indent-cycle
@@ -1394,6 +1646,10 @@ and off when it stops.  ElDoc keeps showing everything else."
     ;; Indentation:
     (setq-local treesit-simple-indent-rules
                 nael-indent-rules)
+    ;; Apply them to each command's own tree, and not at all to the
+    ;; lines that Lean has accepted; see `nael--indent'.
+    (setq-local treesit-indent-function
+                #'nael--indent)
     ;; Lean's whitespace is significant and never tabulated.
     (setq-local indent-tabs-mode nil)
     ;; Navigation:
