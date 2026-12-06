@@ -18,6 +18,8 @@
 ;; - Results: the normalized form of Loogle's answers, and accessors.
 ;; - Backends: a registry of functions that send one query.
 ;; - The web backend, over `url-retrieve'.
+;; - The local backend, and `elph-loogle-setup-local', which builds a
+;;   Loogle for a project's Lean version and makes the project use it.
 ;; - The search core: a cache, and the sharing of identical requests.
 ;; - Queries: the check that a query is worth sending.
 ;; - Reading a query: the minibuffer, with hits shown while typing.
@@ -70,6 +72,7 @@
   :type '(choice (const :tag "Web service" web)
                  (const :tag "Local process" local)
                  (symbol :tag "Other backend"))
+  :safe #'symbolp
   :group 'elph-loogle)
 
 (defcustom elph-loogle-url "https://loogle.lean-lang.org/json"
@@ -357,13 +360,18 @@ Return a function that cancels the request."
 ;; it searches has changed since it started (checked at each search),
 ;; so that a rebuilt project is searched anew.
 
-(defcustom elph-loogle-program '("lake" "env" "loogle")
+(defcustom elph-loogle-program nil
   "Command that runs Loogle in a project, as a list of strings.
 It is run in the project's root directory, followed by `--module',
-`elph-loogle-extra-arguments', `--json' and `--interactive'.  The
-default runs the `loogle' executable found on the search path that
-Lake sets up for the project."
-  :type '(repeat string)
+`elph-loogle-extra-arguments', `--json' and `--interactive'.
+
+If nil, run the Loogle that `elph-loogle-setup-local' built for the
+Lean version of the project's `lean-toolchain', through `lake env';
+if there is none, run the `loogle' executable found on the search
+path that Lake sets up for the project, as (\"lake\" \"env\"
+\"loogle\")."
+  :type '(choice (const :tag "Built by ELPH, else the project's" nil)
+                 (repeat string))
   :group 'elph-loogle)
 
 (defcustom elph-loogle-module nil
@@ -663,7 +671,7 @@ MESSAGE defaults to a note that Loogle was stopped."
         (setf (elph-loogle--server-process local)
               (make-process
                :name name
-               :command (append elph-loogle-program
+               :command (append (elph-loogle--program root)
                                 (list "--module" module)
                                 elph-loogle-extra-arguments
                                 (list "--json" "--interactive"))
@@ -756,6 +764,412 @@ Such as \"Loogle: indexing…\" while a local Loogle loads its index."
   :root #'elph-loogle--local-root
   :status #'elph-loogle--local-status
   :debounce 0.1)
+
+;;;; Installing a local Loogle
+
+;; `elph-loogle-setup-local' gives a project a Loogle built for its
+;; Lean version, without the project depending on Loogle:
+;;
+;; - The repository is cloned once, into the `src' directory of
+;;   `elph-loogle-directory' (`elph-loogle-clone').
+;; - Each Lean version gets a git worktree of that clone, in a
+;;   directory of `elph-loogle-directory' named after the version.  It
+;;   is checked out at the newest commit of Loogle's main branch whose
+;;   `lean-toolchain' is not newer than the project's, given the
+;;   project's `lean-toolchain', and built with `lake build loogle'.
+;;   A version built before is reused.
+;; - The project's `.dir-locals.el' then sets `elph-loogle-backend' to
+;;   `local'.  With `elph-loogle-program' nil, the local backend runs
+;;   the build that matches the project's `lean-toolchain'.
+;;
+;; Everything runs in subprocesses, whose output goes to the buffer
+;; `elph-loogle-setup-buffer'.
+
+(defcustom elph-loogle-repository "https://github.com/nomeata/loogle.git"
+  "Git repository that `elph-loogle-clone' clones Loogle from."
+  :type 'string
+  :group 'elph-loogle)
+
+(defcustom elph-loogle-directory (locate-user-emacs-file "elph/loogle/")
+  "Directory of the Loogle that ELPH installs.
+It holds the clone of `elph-loogle-repository', in `src', and one
+build per Lean version, such as `v4.20.0'."
+  :type 'directory
+  :group 'elph-loogle)
+
+(defcustom elph-loogle-revision nil
+  "Commit of Loogle that `elph-loogle-setup-local' builds, or nil.
+If nil, use the newest commit of Loogle's main branch whose Lean
+version is not newer than the project's.  The build always uses the
+project's `lean-toolchain'.  A version that was built already is not
+rebuilt when this changes: delete its directory in
+`elph-loogle-directory' first."
+  :type '(choice (const :tag "Chosen by Lean version" nil)
+                 (string :tag "Commit, tag or branch"))
+  :group 'elph-loogle)
+
+(defconst elph-loogle-setup-buffer "*elph-loogle-setup*"
+  "Name of the buffer of the output of the installation of Loogle.")
+
+(defvar elph-loogle--clone-callbacks nil
+  "Functions to call when the running clone of Loogle ends.
+The symbol `none' while a clone runs that no function waits for; nil
+when no clone runs.")
+
+(defvar elph-loogle--builds (make-hash-table :test #'equal)
+  "Functions to call when the running build ends, by Lean toolchain.")
+
+;;;;; Files
+
+(defun elph-loogle--source-directory ()
+  "Return the directory of the clone of Loogle."
+  (file-name-as-directory (expand-file-name "src" elph-loogle-directory)))
+
+(defun elph-loogle--read-toolchain (root)
+  "Return the toolchain named in the `lean-toolchain' of ROOT, or nil."
+  (when-let* ((text (elph-loogle--file-text
+                     (expand-file-name "lean-toolchain" root)))
+              (toolchain (string-trim text))
+              ((not (string-empty-p toolchain))))
+    toolchain))
+
+(defun elph-loogle--toolchain-directory-name (toolchain)
+  "Return the name of the directory of the build of Loogle for TOOLCHAIN.
+That is the version of an official toolchain, such as \"v4.20.0\" for
+\"leanprover/lean4:v4.20.0\", else TOOLCHAIN with the characters that
+cannot be in a file name replaced."
+  (let ((name (if (string-match "\\`leanprover/lean4:\\(.+\\)\\'" toolchain)
+                  (match-string 1 toolchain)
+                toolchain)))
+    (setq name (replace-regexp-in-string "[^[:alnum:]._+-]" "-" name))
+    ;; Keep clear of the clone, and of `.' and `..'.
+    (if (member name '("src" "." "..")) (concat name "-") name)))
+
+(defun elph-loogle--build-directory (toolchain)
+  "Return the directory of the build of Loogle for TOOLCHAIN."
+  (file-name-as-directory
+   (expand-file-name (elph-loogle--toolchain-directory-name toolchain)
+                     elph-loogle-directory)))
+
+(defun elph-loogle--build-executable (toolchain)
+  "Return the file of the Loogle executable built for TOOLCHAIN."
+  (expand-file-name (concat ".lake/build/bin/loogle"
+                            (if (memq system-type '(windows-nt ms-dos))
+                                ".exe" ""))
+                    (elph-loogle--build-directory toolchain)))
+
+(defun elph-loogle-local-executable (&optional root)
+  "Return the Loogle that ELPH built for the project at ROOT, or nil.
+That is the build for the Lean version of the project's
+`lean-toolchain'.  ROOT defaults to the project of this buffer."
+  (when-let* ((root (or root (elph-loogle--project-root)))
+              (toolchain (elph-loogle--read-toolchain root))
+              (executable (elph-loogle--build-executable toolchain))
+              ((file-executable-p executable)))
+    executable))
+
+(defun elph-loogle--program (root)
+  "Return the command that runs Loogle in the project at ROOT.
+See `elph-loogle-program'."
+  (or elph-loogle-program
+      (when-let* ((executable (elph-loogle-local-executable root)))
+        (list "lake" "env" executable))
+      (list "lake" "env" "loogle")))
+
+;;;;; Subprocesses
+
+(defun elph-loogle--setup-insert (string)
+  "Append STRING to the buffer `elph-loogle-setup-buffer'."
+  (with-current-buffer (get-buffer-create elph-loogle-setup-buffer)
+    (unless (derived-mode-p 'special-mode)
+      (special-mode))
+    (let ((inhibit-read-only t)
+          (moving (= (point) (point-max))))
+      (save-excursion
+        (goto-char (point-max))
+        (insert string))
+      (when moving
+        (goto-char (point-max))))))
+
+(defun elph-loogle--setup-log (format-string &rest args)
+  "Append a line, (format FORMAT-STRING ARGS...), to the setup buffer."
+  (elph-loogle--setup-insert (concat (apply #'format format-string args)
+                                     "\n")))
+
+(defun elph-loogle--run (command directory callback)
+  "Run COMMAND in DIRECTORY; then call CALLBACK with whether it succeeded.
+The output of COMMAND goes to the buffer `elph-loogle-setup-buffer'."
+  (elph-loogle--setup-log "\n[%s] %s\n$ %s"
+                          (format-time-string "%T")
+                          (abbreviate-file-name directory)
+                          (mapconcat #'shell-quote-argument command " "))
+  (let ((finish (lambda (ok)
+                  (with-demoted-errors "Error in the setup of Loogle: %S"
+                    (funcall callback ok)))))
+    (condition-case err
+        (let ((default-directory directory))
+          (make-process
+           :name "elph-loogle-setup"
+           :command command
+           :connection-type 'pipe
+           :coding 'utf-8
+           :noquery t
+           :filter (lambda (_process string)
+                     (elph-loogle--setup-insert string))
+           :sentinel (lambda (process event)
+                       (unless (process-live-p process)
+                         (let ((ok (and (eq (process-status process) 'exit)
+                                        (eql (process-exit-status process)
+                                             0))))
+                           (unless ok
+                             (elph-loogle--setup-log "%s: %s" (car command)
+                                                     (string-trim event)))
+                           (funcall finish ok))))))
+      (error
+       (elph-loogle--setup-log "Cannot run %s: %s" (car command)
+                               (error-message-string err))
+       (funcall finish nil)))))
+
+;;;;; Cloning
+
+;;;###autoload
+(defun elph-loogle-clone (&optional callback)
+  "Clone the Loogle repository into `elph-loogle-directory'.
+The clone runs in the background, from `elph-loogle-repository'.  Do
+nothing if the repository is cloned already.  Then call CALLBACK, if
+non-nil, with non-nil if the clone is there."
+  (interactive)
+  (let ((source (elph-loogle--source-directory))
+        (interactive (called-interactively-p 'interactive)))
+    (cond
+     ((file-exists-p (expand-file-name ".git" source))
+      (when interactive
+        (message "Loogle is cloned already in %s"
+                 (abbreviate-file-name source)))
+      (when callback (funcall callback t)))
+     (elph-loogle--clone-callbacks
+      (when callback
+        (setq elph-loogle--clone-callbacks
+              (cons callback (remq 'none elph-loogle--clone-callbacks))))
+      (when interactive
+        (message "Loogle is being cloned into %s"
+                 (abbreviate-file-name source))))
+     ((file-exists-p source)
+      (elph-loogle--setup-log "%s exists but is not a git repository"
+                              source)
+      (message "Cannot clone Loogle: %s exists but is not a git repository"
+               (abbreviate-file-name source))
+      (when callback (funcall callback nil)))
+     (t
+      (setq elph-loogle--clone-callbacks (if callback (list callback) 'none))
+      (make-directory elph-loogle-directory t)
+      (message "Cloning Loogle into %s..." (abbreviate-file-name source))
+      (elph-loogle--run
+       (list "git" "clone" "--" elph-loogle-repository
+             (directory-file-name source))
+       elph-loogle-directory
+       (lambda (ok)
+         (let ((callbacks (unless (eq elph-loogle--clone-callbacks 'none)
+                            (reverse elph-loogle--clone-callbacks))))
+           (setq elph-loogle--clone-callbacks nil)
+           (if ok
+               (message "Cloned Loogle into %s" (abbreviate-file-name source))
+             (message "Cannot clone Loogle; see the buffer %s"
+                      elph-loogle-setup-buffer))
+           (dolist (callback callbacks)
+             (with-demoted-errors "Error in the setup of Loogle: %S"
+               (funcall callback ok))))))))))
+
+;;;;; Choosing the commit
+
+(defun elph-loogle--toolchain-version (toolchain)
+  "Return the Lean version of TOOLCHAIN, as by `version-to-list', or nil.
+Only official releases have a version: \"leanprover/lean4:v4.20.0\"
+or \"v4.20.0-rc5\", not nightlies or forks."
+  (when (string-match (concat "\\`\\(?:leanprover/lean4:\\)?v?"
+                              "\\([0-9]+\\(?:\\.[0-9]+\\)*"
+                              "\\(?:-rc[0-9]+\\)?\\)\\'")
+                      toolchain)
+    (ignore-errors (version-to-list (match-string 1 toolchain)))))
+
+(defun elph-loogle--toolchain-history (source)
+  "Return the changes of the `lean-toolchain' of the Loogle clone SOURCE.
+That is a list of (COMMIT . TOOLCHAIN), newest first, for the commits
+of the main branch of `origin' that changed it."
+  (let ((default-directory source)
+        (history nil)
+        (commit nil))
+    (dolist (line (process-lines "git" "log" "--first-parent"
+                                 "--format=commit %H" "-p" "origin/HEAD"
+                                 "--" "lean-toolchain"))
+      (cond
+       ((string-match "\\`commit \\([0-9a-f]+\\)\\'" line)
+        (setq commit (match-string 1 line)))
+       ((and commit (string-match "\\`\\+\\([^+].*\\)\\'" line))
+        (push (cons commit (string-trim (match-string 1 line))) history)
+        (setq commit nil))))
+    (nreverse history)))
+
+(defun elph-loogle--choose-revision (history toolchain)
+  "Return the commit of Loogle to build for TOOLCHAIN, or nil.
+HISTORY is as returned by `elph-loogle--toolchain-history'.  The
+commit is the newest whose toolchain is TOOLCHAIN or, if TOOLCHAIN is
+an official release, an older release; for any other toolchain,
+failing that, the newest commit."
+  (let* ((version (elph-loogle--toolchain-version toolchain))
+         (fits (lambda (change)
+                 (if version
+                     (when-let* ((other (elph-loogle--toolchain-version
+                                         (cdr change))))
+                       (version-list-<= other version))
+                   (equal (cdr change) toolchain))))
+         (index (cl-position-if fits history)))
+    (cond
+     ;; The newest commit with that toolchain is the last one before
+     ;; the next change of the toolchain.
+     ((eql index 0) "origin/HEAD")
+     (index (concat (car (nth (1- index) history)) "^"))
+     ((not version) "origin/HEAD"))))
+
+;;;;; Building
+
+(defun elph-loogle--build (toolchain callback)
+  "Check out and build Loogle for TOOLCHAIN; then call CALLBACK.
+CALLBACK is called with whether the build succeeded."
+  (let* ((source (elph-loogle--source-directory))
+         (build (elph-loogle--build-directory toolchain))
+         (revision
+          (or elph-loogle-revision
+              (condition-case err
+                  (or (elph-loogle--choose-revision
+                       (elph-loogle--toolchain-history source) toolchain)
+                      (progn
+                        (elph-loogle--setup-log
+                         "No commit of Loogle is for %s or older" toolchain)
+                        nil))
+                (error
+                 (elph-loogle--setup-log "Cannot read the history of Loogle: %s"
+                                         (error-message-string err))
+                 nil)))))
+    (if (not revision)
+        (funcall callback nil)
+      (elph-loogle--setup-log "Building Loogle at %s for %s in %s"
+                              revision toolchain build)
+      (elph-loogle--run
+       (if (file-directory-p build)
+           (list "git" "checkout" "--force" "--detach" revision)
+         (list "git" "worktree" "add" "--force" "--detach"
+               (directory-file-name build) revision))
+       (if (file-directory-p build) build source)
+       (lambda (ok)
+         (if (not ok)
+             (funcall callback nil)
+           (let ((file (expand-file-name "lean-toolchain" build)))
+             (unless (equal (elph-loogle--read-toolchain build) toolchain)
+               (with-temp-file file
+                 (insert toolchain "\n"))))
+           (elph-loogle--run (list "lake" "build" "loogle") build
+                             callback)))))))
+
+(defun elph-loogle--ensure-build (toolchain callback)
+  "Make sure Loogle is built for TOOLCHAIN; then call CALLBACK.
+CALLBACK is called with the Loogle executable, or nil if it cannot be
+built.  Clone Loogle first if needed."
+  (let ((executable (elph-loogle--build-executable toolchain)))
+    (cond
+     ((file-executable-p executable)
+      (funcall callback executable))
+     ((gethash toolchain elph-loogle--builds)
+      (push callback (gethash toolchain elph-loogle--builds)))
+     (t
+      (puthash toolchain (list callback) elph-loogle--builds)
+      (let ((finish
+             (lambda (ok)
+               (let ((callbacks (reverse (gethash toolchain
+                                                  elph-loogle--builds)))
+                     (result (and ok (file-executable-p executable)
+                                  executable)))
+                 (remhash toolchain elph-loogle--builds)
+                 (dolist (callback callbacks)
+                   (with-demoted-errors "Error in the setup of Loogle: %S"
+                     (funcall callback result)))))))
+        (elph-loogle-clone
+         (lambda (ok)
+           (if (not ok)
+               (funcall finish nil)
+             ;; Look for newer commits, but build without them if the
+             ;; network is unavailable.
+             (elph-loogle--run (list "git" "fetch" "--quiet" "origin")
+                               (elph-loogle--source-directory)
+                               (lambda (_ok)
+                                 (elph-loogle--build toolchain
+                                                     finish)))))))))))
+
+;;;;; Using it in a project
+
+(defun elph-loogle--set-dir-local-backend (root backend)
+  "Set `elph-loogle-backend' to BACKEND in the `.dir-locals.el' of ROOT.
+The file is rewritten, without its comments.  Buffers in ROOT take
+the new value at once."
+  (let* ((file (expand-file-name ".dir-locals.el" root))
+         (alist (when (file-exists-p file)
+                  (with-temp-buffer
+                    (insert-file-contents file)
+                    (goto-char (point-min))
+                    (condition-case nil
+                        (read (current-buffer))
+                      (end-of-file nil))))))
+    (unless (and (listp alist) (seq-every-p #'consp alist))
+      (error "%s is not a list of directory local variables" file))
+    (setf (alist-get 'elph-loogle-backend (alist-get nil alist)) backend)
+    (with-temp-file file
+      (insert ";;; Directory Local Variables -*- no-byte-compile: t -*-\n"
+              ";;; For more information see (info \"(emacs) Directory Variables\")\n\n")
+      (let ((print-length nil) (print-level nil))
+        (pp alist (current-buffer))))
+    (dolist (buffer (buffer-list))
+      (with-current-buffer buffer
+        (when (and (stringp default-directory)
+                   (string-prefix-p root (expand-file-name default-directory)))
+          (setq-local elph-loogle-backend backend))))))
+
+;;;###autoload
+(defun elph-loogle-setup-local ()
+  "Search this project with a Loogle that ELPH builds for it.
+Build Loogle for the Lean version of the project's `lean-toolchain',
+in `elph-loogle-directory', unless it is built already; clone Loogle
+first if needed (see `elph-loogle-clone').  Then set
+`elph-loogle-backend' to `local' in the project's `.dir-locals.el'.
+
+This runs in the background; its output is in the buffer
+`elph-loogle-setup-buffer'."
+  (interactive)
+  (let* ((root (or (locate-dominating-file default-directory "lean-toolchain")
+                   (user-error "No lean-toolchain above %s"
+                               (abbreviate-file-name default-directory))))
+         (root (file-name-as-directory (expand-file-name root)))
+         (toolchain (or (elph-loogle--read-toolchain root)
+                        (user-error "The lean-toolchain of %s is empty"
+                                    (abbreviate-file-name root))))
+         (started nil))
+    (elph-loogle--ensure-build
+     toolchain
+     (lambda (executable)
+       (if (not executable)
+           (message "Cannot build Loogle for %s; see the buffer %s"
+                    toolchain elph-loogle-setup-buffer)
+         (condition-case err
+             (progn
+               (elph-loogle--set-dir-local-backend root 'local)
+               (message "%s searches with the Loogle for %s"
+                        (abbreviate-file-name root) toolchain))
+           (error
+            (message "Loogle for %s is built, but: %s" toolchain
+                     (error-message-string err)))))
+       (setq started t)))
+    (unless started
+      (message "Building Loogle for %s in the background; see the buffer %s"
+               toolchain elph-loogle-setup-buffer))))
 
 ;;;; The search core
 

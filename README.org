@@ -98,6 +98,12 @@ Elph combines a tree-sitter Lean grammar and semantic information from the Lean 
 - =M-;= (~comment-dwim~) toggles the active region as comment or, if no region is active, creates a comment at end of line.
 - =M-q= (~prog-fill-reindent-defun~) fills the string- or comment-paragraph at point, or reindents the point-surrounding declaration.
 
+** Loogle search
+
+Elph provides an interface for searching Loogle.  By default, the Loogle search queries the public [[https://loogle.lean-lang.org/][Loogle server]].  You can run ~elph-loogle-setup-local~ to install Loogle locally.  Elph builds a copy of Loogle to match the version of Lean used in your project and then sets an entry in ~.dir-locals.el~ to have elph use the local Loogle search.
+
+- =C-c C-l= (~elph-loogle~) uses ~completing-read~ to search Loogle.  Accept the search term with =RET= to bring up a search buffer that shows details in the infoview.
+
 * Configuration
 
 To view the complete list of ELPH's user option variables from within Emacs, customize the group ~elph~ (and its child-groups) with =M-x customize-group RET elph RET=.  This chapter highlights and elaborates on some of them.
