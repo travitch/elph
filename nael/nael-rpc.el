@@ -26,7 +26,7 @@
 ;; A client provides a `nael-rpc-transport' (see
 ;; `nael-rpc-register-transport'): a few functions that send requests
 ;; and notifications and describe the current buffer.  The Eglot
-;; transport lives in `nael-eglot', the lsp-mode one in `nael-lsp'.
+;; transport lives in `nael-eglot'.
 ;;
 ;; Sessions are created on the first call for a document, shared by
 ;; all calls for it (a single connect request serves concurrent first

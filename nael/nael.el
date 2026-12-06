@@ -45,7 +45,7 @@
 ;; it for you; see `nael-grammar-recipe'.  For more information, read
 ;; the manual:
 ;;
-;; - As Org file `README.org' in the `nael' folder or repository.
+;; - As Org file `README.org' in the repository.
 ;;
 ;; - After installation, as local Info manual per C-h i d nael RET or
 ;;   (info "(nael) Top")
@@ -61,14 +61,11 @@
 (require 'treesit)
 
 ;; Avoid strict loading of optional features, files or dependencies.
-(defvar lsp-managed-mode-hook)
 (declare-function flymake-goto-next-error "flymake"
                   (&optional n filter interactive))
-(declare-function lsp "lsp-mode" (&optional arg))
 (declare-function nael-eglot-configure-when-initialized "nael-eglot"
                   (_))
 (declare-function nael-eglot-configure-when-managed "nael-eglot" ())
-(declare-function nael-lsp-configure-when-managed "nael-lsp" ())
 (declare-function nael-infoview-display "nael-infoview" ())
 (declare-function nael-infoview-toggle "nael-infoview" ())
 (declare-function nael-infoview-pin "nael-infoview" ())
@@ -1432,16 +1429,15 @@ none."
 
 ;;;; Preparation:
 
-;; Our goal is to avoid loading `nael-eglot' / `eglot' and `nael-lsp'
-;; / `lsp', until the user calls one of their autoloaded commands.  We
-;; are lucky that `eglot-server-initialized-hook',
-;; `eglot-managed-mode-hook' as well as `lsp-managed-mode-hook' are
-;; all initialized to nil, in usual Emacs manner.  Thus, it's fine to
-;; call `add-hook' on them, even if they have not been defined as
-;; variables yet.
+;; Our goal is to avoid loading `nael-eglot' / `eglot' until the user
+;; calls one of their autoloaded commands.  We are lucky that
+;; `eglot-server-initialized-hook' and `eglot-managed-mode-hook' are
+;; initialized to nil, in usual Emacs manner.  Thus, it's fine to call
+;; `add-hook' on them, even if they have not been defined as variables
+;; yet.
 
-;; We could introduce a hook, with all of `nael-prepare-{eglot,lsp}'
-;; being default members of it, which we could run in the beginning
+;; We could introduce a hook, with all of the `nael-prepare-*'
+;; functions being default members of it, which we could run in the beginning
 ;; of the definition-body of `nael-mode'.  As mentioned, though, it's
 ;; uncommon in Emacs to have hooks initialized with non-nil values and
 ;; some common functions like `add-hook' rely on this practice.  Thus,
@@ -1504,35 +1500,12 @@ and inserts their translations.  See `nael-input-cape-setup'."
     (add-hook 'eglot-managed-mode-hook
               #'nael-eglot-configure-when-managed nil 'local)))
 
-(defcustom nael-prepare-lsp t
-  "Whether `lsp-mode' should be prepared for `nael-mode'."
-  :type 'boolean
-  :group 'nael)
-
-(defun nael-prepare-lsp ()
-  "Prepare `lsp-mode' for `nael-mode'.
-
-Note that if you call `lsp-mode' inside a buffer majored by `nael-mode',
-it is unguardedly assumed that you have `nael-lsp' package installed and
-that either you have `nael-lsp' loaded, or `nael-lsp-autoloads', or at
-least evaluated an autoload statement for
-`nael-lsp-configure-when-managed'."
-  (interactive)
-  (when nael-prepare-lsp
-    ;; The `lsp-language-id-configuration' variable needs to be
-    ;; modified so early, that hooks don't work.  We have no choice
-    ;; but `with-eval-after-load'.
-    (with-eval-after-load 'lsp-mode
-      (require 'nael-lsp))
-    (add-hook 'lsp-managed-mode-hook
-              #'nael-lsp-configure-when-managed nil 'local)))
-
 (defcustom nael-prepare-infoview t
   "Whether `nael-infoview-mode' should be prepared for `nael-mode'.
 
 If non-nil, the info view shows the proof state instead of ElDoc: it
-is turned on whenever Eglot or `lsp-mode' starts managing the buffer,
-and off when it stops.  ElDoc keeps showing everything else."
+is turned on whenever Eglot starts managing the buffer, and off when
+it stops.  ElDoc keeps showing everything else."
   :type 'boolean
   :group 'nael)
 
@@ -1541,8 +1514,6 @@ and off when it stops.  ElDoc keeps showing everything else."
   (interactive)
   (when nael-prepare-infoview
     (add-hook 'eglot-managed-mode-hook
-              #'nael-infoview-lean-when-managed nil 'local)
-    (add-hook 'lsp-managed-mode-hook
               #'nael-infoview-lean-when-managed nil 'local)))
 
 ;; Let's use the same interface (a configure-function, a
@@ -1571,8 +1542,7 @@ and off when it stops.  ElDoc keeps showing everything else."
 
 (defcustom nael-mode-hook nil
   "Hook run when entering `nael-mode'."
-  :options '(eglot-ensure imenu-add-menubar-index lsp
-             nael-infoview-mode)
+  :options '(eglot-ensure imenu-add-menubar-index nael-infoview-mode)
   :type 'hook
   :group 'nael)
 
@@ -1598,7 +1568,6 @@ and off when it stops.  ElDoc keeps showing everything else."
   ;; Preparations:
   (nael-prepare-input)
   (nael-prepare-eglot)
-  (nael-prepare-lsp)
   (nael-prepare-infoview)
   ;; Paragraphs and filling:
   (setq-local paragraph-start

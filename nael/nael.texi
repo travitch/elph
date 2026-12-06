@@ -1,6 +1,6 @@
 \input texinfo    @c -*- texinfo -*-
 @c %**start of header
-@setfilename nael.info
+@setfilename nael/nael.info
 @settitle Nael — An Emacs major mode for Lean
 @documentencoding UTF-8
 @documentlanguage en
@@ -25,9 +25,9 @@
 
 WARNING: This repository is a fork of the [upstream Nael](@uref{https://codeberg.org/mekeor/nael}) to explore tree-sitter based indentation and highlighting for Lean.  Part of the motivation is to be able to use [treesit-fold](@uref{https://github.com/emacs-tree-sitter/treesit-fold}) for code folding in Lean.  Consider this fork to be low-quality and unsupported.
 
-Nael is a set of packages that extend @uref{https://www.gnu.org/software/emacs/, GNU Emacs} for the @uref{https://lean-lang.org, Lean} language.  It is a radically refactored fork of @uref{https://github.com/leanprover-community/lean4-mode, Lean4-Mode} with focus on simplicity@comma{} modularity and integration into Emacs' core.
+Nael is a package that extends @uref{https://www.gnu.org/software/emacs/, GNU Emacs} for the @uref{https://lean-lang.org, Lean} language.  It is a radically refactored fork of @uref{https://github.com/leanprover-community/lean4-mode, Lean4-Mode} with focus on simplicity@comma{} modularity and integration into Emacs' core.
 
-The @code{nael} package defines the major mode.  Syntax highlighting@comma{} indentation@comma{} navigation and Imenu are driven by @uref{https://www.gnu.org/software/emacs/manual/html_node/elisp/Parsing-Program-Source.html, Emacs' built-in tree-sitter support}@comma{} using the @uref{https://github.com/Julian/tree-sitter-lean, tree-sitter-lean} grammar@comma{} which Nael offers to install for you.  It also defines an @uref{https://www.gnu.org/software/emacs/manual/html_node/emacs/Input-Methods.html, input method} for typing Unicode symbols with the abbreviations of the official Lean plugins@comma{} like @samp{\alpha} for @samp{α}.  It teaches Emacs' built-in @uref{https://microsoft.github.io/language-server-protocol/ Language Server Protocol, LSP} client @uref{https://www.gnu.org/software/emacs/manual/html_node/eglot/, Eglot} about @uref{https://github.com/leanprover/lean4/blob/master/src/Lean/Data/Lsp/Extra.lean, Lean-specific LSP-extensions} and displays that information — the tactic state and the expected type at point — in an info view of its own@comma{} similar to the “@uref{https://github.com/leanprover/vscode-lean4/blob/master/vscode-lean4/manual/manual.md#infoview, info view}” in @uref{https://marketplace.visualstudio.com/items?itemName=leanprover.lean4, vscode-lean} that many are familiar with@comma{} including pinning a goal while you look elsewhere.  (Alternatively@comma{} @uref{https://www.gnu.org/software/emacs/manual/html_node/emacs/Programming-Language-Doc.html, ElDoc} can display it.)  Similarly@comma{} the separate package @code{nael-lsp} may be installed when @uref{https://github.com/emacs-lsp/lsp-mode, lsp-mode} is preferred as LSP client.
+The @code{nael} package defines the major mode.  Syntax highlighting@comma{} indentation@comma{} navigation and Imenu are driven by @uref{https://www.gnu.org/software/emacs/manual/html_node/elisp/Parsing-Program-Source.html, Emacs' built-in tree-sitter support}@comma{} using the @uref{https://github.com/Julian/tree-sitter-lean, tree-sitter-lean} grammar@comma{} which Nael offers to install for you.  It also defines an @uref{https://www.gnu.org/software/emacs/manual/html_node/emacs/Input-Methods.html, input method} for typing Unicode symbols with the abbreviations of the official Lean plugins@comma{} like @samp{\alpha} for @samp{α}.  It teaches Emacs' built-in @uref{https://microsoft.github.io/language-server-protocol/ Language Server Protocol, LSP} client @uref{https://www.gnu.org/software/emacs/manual/html_node/eglot/, Eglot} about @uref{https://github.com/leanprover/lean4/blob/master/src/Lean/Data/Lsp/Extra.lean, Lean-specific LSP-extensions} and displays that information — the tactic state and the expected type at point — in an info view of its own@comma{} similar to the “@uref{https://github.com/leanprover/vscode-lean4/blob/master/vscode-lean4/manual/manual.md#infoview, info view}” in @uref{https://marketplace.visualstudio.com/items?itemName=leanprover.lean4, vscode-lean} that many are familiar with@comma{} including pinning a goal while you look elsewhere.  (Alternatively@comma{} @uref{https://www.gnu.org/software/emacs/manual/html_node/emacs/Programming-Language-Doc.html, ElDoc} can display it.)
 
 @end ifnottex
 
@@ -93,15 +93,13 @@ Language Server Protocol (LSP):
 @samp{C-c C-e} (@code{eglot}) starts Eglot@comma{} the LSP client.
 @item
 @samp{C-h .} (@code{eldoc-doc-buffer}) displays the ElDoc documentation buffer: hover documentation (unless the info view shows it) and signatures at point@comma{} and also the tactic state and expected type if the info view is disabled (see below).
-@item
-@samp{C-c C-l} (@code{lsp}) starts lsp-mode@comma{} an alternative LSP client.  The key is only bound if @code{nael-lsp} is (auto)loaded.
 @end itemize
 
 Info view (tactic state@comma{} expected type@comma{} messages and hover):
 
 @itemize
 @item
-The info view turns on by itself once Eglot or lsp-mode manages the buffer.  The window @samp{*nael-info*} follows point: it shows the tactic state where there is one and the expected type where there is none.
+The info view turns on by itself once Eglot manages the buffer.  The window @samp{*nael-info*} follows point: it shows the tactic state where there is one and the expected type where there is none.
 @item
 @samp{C-c C-v} (@code{nael-infoview-display}) displays the info view@comma{} turning it on in the current buffer if necessary.
 @item
@@ -216,7 +214,7 @@ As an exception@comma{} Emacs customization groups cannot include keymaps.  You 
 (keymap-set nael-mode-map "C-c ." #'highlight-symbol-at-point)
 @end lisp
 
-To automatically enable features (e.g. Eglot or lsp-mode) when Nael is started@comma{} customize @code{nael-mode-hook} as follows:
+To automatically enable features (e.g. Eglot) when Nael is started@comma{} customize @code{nael-mode-hook} as follows:
 
 @lisp
 (add-hook 'nael-mode-hook #'eglot-ensure)
@@ -254,11 +252,11 @@ To highlight only some of what a level offers@comma{} remove features from @code
 @node Semantic highlighting
 @section Semantic highlighting
 
-When Eglot or lsp-mode is attached@comma{} the Lean language server supplies semantic highlighting of its own: it tells keywords and local variables apart for sure where it has elaborated the code@comma{} even in notations@comma{} macros and commands that the tree-sitter grammar does not know.  Nael hands highlighting over from tree-sitter to the server there (@code{nael-semantic-mode})@comma{} rather than adding the server's faces on top of tree-sitter's@comma{} which would let tree-sitter's mistakes show through:
+When Eglot is attached@comma{} the Lean language server supplies semantic highlighting of its own: it tells keywords and local variables apart for sure where it has elaborated the code@comma{} even in notations@comma{} macros and commands that the tree-sitter grammar does not know.  Nael hands highlighting over from tree-sitter to the server there (@code{nael-semantic-mode})@comma{} rather than adding the server's faces on top of tree-sitter's@comma{} which would let tree-sitter's mistakes show through:
 
 @itemize
 @item
-Nael requests the server's semantic tokens itself@comma{} after you pause typing and as the server makes progress@comma{} and turns the client's own semantic highlighting (@code{eglot-semantic-tokens-mode}@comma{} @code{lsp-semantic-tokens-mode}) off in Nael buffers meanwhile.
+Nael requests the server's semantic tokens itself@comma{} after you pause typing and as the server makes progress@comma{} and turns the client's own semantic highlighting (@code{eglot-semantic-tokens-mode}) off in Nael buffers meanwhile.
 @item
 The tokens count for the text that the server had elaborated when they were requested.  An edit hands the top-level command it touches@comma{} and everything after it@comma{} back to tree-sitter until the server has caught up.
 @item
@@ -312,7 +310,7 @@ These options are marked safe for file- and directory-local variables@comma{} so
 @node Info view
 @section Info view
 
-@code{nael-prepare-infoview}@comma{} @samp{t} by default@comma{} turns @code{nael-infoview-mode} on whenever Eglot or lsp-mode starts managing a Nael buffer@comma{} and off when it stops.  While the mode is on@comma{} ElDoc no longer shows the tactic state and expected type; it keeps showing everything else.  Set the option to @samp{nil} to have ElDoc show goals as in previous versions; @samp{C-c C-v} then still turns on the info view for one buffer.
+@code{nael-prepare-infoview}@comma{} @samp{t} by default@comma{} turns @code{nael-infoview-mode} on whenever Eglot starts managing a Nael buffer@comma{} and off when it stops.  While the mode is on@comma{} ElDoc no longer shows the tactic state and expected type; it keeps showing everything else.  Set the option to @samp{nil} to have ElDoc show goals as in previous versions; @samp{C-c C-v} then still turns on the info view for one buffer.
 
 @code{nael-infoview-display-buffer-action} decides where the following view appears: by default in a side window on the right whose width is fixed@comma{} so that the window does not change size as goals grow and shrink.  @code{nael-infoview-pinned-display-buffer-action} does the same for pinned views@comma{} each of which gets a window of its own.  For example@comma{} to show the following view below the code instead:
 
@@ -328,7 +326,7 @@ A window above or below others is resized per @code{nael-infoview-window-resize}
 
 The faces of goals are in the customization group @code{nael-infoview-lean}: @code{nael-infoview-lean-case}@comma{} @code{nael-infoview-lean-goal-prefix}@comma{} @code{nael-infoview-lean-hyp-name}@comma{} @code{nael-infoview-lean-instance-name} (type-class instances)@comma{} @code{nael-infoview-lean-type-name} (hypotheses that are types)@comma{} @code{nael-infoview-lean-inserted} and @code{nael-infoview-lean-removed} (goals and hypotheses that a tactic adds or removes)@comma{} one face per kind of subexpression diff (@code{nael-infoview-lean-was-changed}@comma{} @code{nael-infoview-lean-will-change} and so on)@comma{} and @code{nael-infoview-lean-subexpr-highlight} for the subexpression at point@comma{} which @code{nael-infoview-lean-highlight-subexpr} turns off.  The width at which Lean breaks lines is the server's option @samp{format.width}.
 
-@code{nael-infoview-lean-hover}@comma{} @samp{t} by default@comma{} shows the Hover section; set it to @samp{nil} to have no Hover section and hover always in the echo area.  @code{nael-infoview-lean-hover-definition}@comma{} @samp{t} by default@comma{} adds where the name at point is defined to the section; set it to @samp{nil} to save the request.  @code{nael-infoview-lean-select-subexpr-by} chooses what selects the term of the Hovered term section: @samp{(point mouse)} by default; remove @samp{lean-subexpr} from @code{nael-infoview-sources-alist} to do without the section.  @code{nael-infoview-lean-hover-markdown-mode} chooses the mode that renders the section's markdown: @samp{auto} (the default) prefers @code{markdown-ts-view-mode}@comma{} which is built into Emacs 31 but needs the @samp{markdown} and @samp{markdown-inline} tree-sitter grammars@comma{} then @code{gfm-view-mode}; @samp{nil} means plain text.  Nael keeps hover out of the echo area by putting a wrapper in place of the LSP client's ElDoc hover function (@code{eglot-hover-eldoc-function} or @code{lsp-eldoc-function}) in @code{eldoc-documentation-functions}@comma{} in Nael buffers where @code{nael-infoview-mode} is on.
+@code{nael-infoview-lean-hover}@comma{} @samp{t} by default@comma{} shows the Hover section; set it to @samp{nil} to have no Hover section and hover always in the echo area.  @code{nael-infoview-lean-hover-definition}@comma{} @samp{t} by default@comma{} adds where the name at point is defined to the section; set it to @samp{nil} to save the request.  @code{nael-infoview-lean-select-subexpr-by} chooses what selects the term of the Hovered term section: @samp{(point mouse)} by default; remove @samp{lean-subexpr} from @code{nael-infoview-sources-alist} to do without the section.  @code{nael-infoview-lean-hover-markdown-mode} chooses the mode that renders the section's markdown: @samp{auto} (the default) prefers @code{markdown-ts-view-mode}@comma{} which is built into Emacs 31 but needs the @samp{markdown} and @samp{markdown-inline} tree-sitter grammars@comma{} then @code{gfm-view-mode}; @samp{nil} means plain text.  Nael keeps hover out of the echo area by putting a wrapper in place of Eglot's ElDoc hover function (@code{eglot-hover-eldoc-function}) in @code{eldoc-documentation-functions}@comma{} in Nael buffers where @code{nael-infoview-mode} is on.
 
 @code{nael-infoview-dim-delay}@comma{} 0.3 seconds by default@comma{} is how long a section may wait for the language server before it is dimmed as outdated.
 
@@ -339,7 +337,7 @@ The info view is not specific to Lean: each section comes from a @emph{source} r
 @node Elaboration progress
 @section Elaboration progress
 
-Nael displays the @samp{$/lean/fileProgress} notifications of the Lean server@comma{} with Eglot as well as with lsp-mode.  Each of the three displays can be turned off: @code{nael-progress-show-mode-line}@comma{} @code{nael-progress-show-shading} and @code{nael-progress-show-fringe}@comma{} all @samp{t} by default.  The fringe bar is only shown on graphical frames.
+Nael displays the @samp{$/lean/fileProgress} notifications of the Lean server.  Each of the three displays can be turned off: @code{nael-progress-show-mode-line}@comma{} @code{nael-progress-show-shading} and @code{nael-progress-show-fringe}@comma{} all @samp{t} by default.  The fringe bar is only shown on graphical frames.
 
 The percentage in the mode line is the share of the buffer@comma{} by characters@comma{} before the first line that is still being elaborated; it stays below 100% until the server reports that it is done.  The indicator is the variable @code{nael-progress-mode-line-string}@comma{} which Nael adds to @code{mode-line-misc-info}; if your mode line does not show that@comma{} add the variable to your mode line yourself.
 
@@ -354,7 +352,7 @@ The Lean server reports progress many times per second; @code{nael-progress-dela
 @node Restarting files
 @section Restarting files
 
-When a file that a buffer imports changes@comma{} the Lean server publishes the information diagnostic @emph{Imports are out of date and should be rebuilt} at the top of the buffer; Lean's watchdog sends it to the open files that import a file that was saved (@samp{textDocument/didSave}) or changed on disk (@samp{workspace/didChangeWatchedFiles}; Eglot reports changes on disk only for files that it does not manage).  Nael recognizes it@comma{} and the header error @emph{Imports are out of date and must be rebuilt}@comma{} by @code{nael-stale-imports-regexp}.  It restarts a file by closing and opening it again in the server@comma{} with the parameter @samp{dependencyBuildMode} set to @samp{once}; Eglot and lsp-mode alike.
+When a file that a buffer imports changes@comma{} the Lean server publishes the information diagnostic @emph{Imports are out of date and should be rebuilt} at the top of the buffer; Lean's watchdog sends it to the open files that import a file that was saved (@samp{textDocument/didSave}) or changed on disk (@samp{workspace/didChangeWatchedFiles}; Eglot reports changes on disk only for files that it does not manage).  Nael recognizes it@comma{} and the header error @emph{Imports are out of date and must be rebuilt}@comma{} by @code{nael-stale-imports-regexp}.  It restarts a file by closing and opening it again in the server@comma{} with the parameter @samp{dependencyBuildMode} set to @samp{once}.
 
 @code{nael-auto-restart}@comma{} @samp{focused} by default@comma{} restarts the buffer in the selected window of a focused frame (on a terminal@comma{} the selected window counts as focused) as soon as its imports are out of date@comma{} and any other buffer once it is focused.  Set it to @samp{nil} to have buffers only marked @samp{Lean:stale}@comma{} and restart them with @samp{C-c C-r} yourself.
 
@@ -369,14 +367,14 @@ Nael's input method is called @samp{Nael} and built on Emacs' Quail.  @code{nael
 
 If the optional dependency @uref{https://github.com/minad/cape, Cape} is installed@comma{} Nael also completes the abbreviations at point: @code{nael-mode} adds @code{cape-nael}@comma{} which Cape derives from the input method as it derives @code{cape-tex} from @samp{TeX}@comma{} to @code{completion-at-point-functions}@comma{} ahead of Eglot's.  Typing @samp{\al} and @samp{M-TAB} (@code{completion-at-point})@comma{} or letting a completion UI like @uref{https://github.com/minad/corfu, Corfu} pop up@comma{} offers @samp{\alpha} and the other abbreviations that start with @samp{\al}@comma{} annotated with their symbols; choosing one inserts its symbol@comma{} with point between the sides of a pair like @samp{⟨⟩}.  @code{cape-nael} is also a command@comma{} to bind to a key.  This is most useful with the input method turned off@comma{} since the input method translates abbreviations while they are typed.  Set @code{nael-input-capf} to @samp{nil} to do without.
 
-The abbreviations come from the official Lean plugin for VS Code@comma{} which is a Git submodule of Nael's repository; @samp{./build.el input-method} generates @samp{nael/nael-input-rules.el} from it.
+The abbreviations come from the official Lean plugin for VS Code@comma{} which is a Git submodule of Nael's repository; @samp{emacs -x build.el input-method} generates @samp{nael/nael-input-rules.el} from it.
 
 @node Installation
 @chapter Installation
 
 Nael requires Emacs version 31.1 or newer@comma{} built with tree-sitter support@comma{} which is the default since Emacs 29.  Evaluate @samp{(treesit-available-p)} to make sure.  Nael also needs the Lean tree-sitter grammar; see the @emph{Grammar} section of the @emph{Configuration} chapter above.
 
-Nael's LSP-based features (via Eglot or lsp-mode)@comma{} require Lean version 4 to be @uref{https://lean-lang.org/install/manual/, installed}.
+Nael's LSP-based features (via Eglot) require Lean version 4 to be @uref{https://lean-lang.org/install/manual/, installed}.
 
 Optionally@comma{} if @uref{https://github.com/minad/cape, Cape} is installed@comma{} Nael uses it to complete the abbreviations of its input method at point; see the @emph{Input method} section of the @emph{Configuration} chapter.  Nael does not depend on Cape otherwise@comma{} and works the same without it.
 
@@ -388,7 +386,7 @@ Optionally@comma{} if @uref{https://github.com/minad/cape, Cape} is installed@co
 @node Installation from Melpa
 @section Installation from Melpa
 
-@code{nael} and @code{nael-lsp} packages are available on @uref{https://melpa.org/#/nael, Melpa} (and @uref{https://stable.melpa.org/#/nael, Melpa-Stable}).  To install@comma{} first add the package-archive by adding this code to your Emacs initialization file and evaluating it interactively.
+The @code{nael} package is available on @uref{https://melpa.org/#/nael, Melpa} (and @uref{https://stable.melpa.org/#/nael, Melpa-Stable}).  To install@comma{} first add the package-archive by adding this code to your Emacs initialization file and evaluating it interactively.
 
 @lisp
 (require 'package)
@@ -400,8 +398,6 @@ Then type @samp{M-x package-refresh-contents RET}.  Finally@comma{} choose one o
 
 @node Installation from Sources
 @section Installation from Sources
-
-When installing @code{nael-lsp} from sources@comma{} lsp-mode might not be pulled in and installed as dependency automatically@comma{} i.e. you might need to install it manually beforehand.
 
 @menu
 * Manual Installation::
@@ -417,16 +413,13 @@ First clone the Git repository@comma{} then@comma{} in your Emacs initialization
 ;; git clone https://codeberg.org/mekeor/nael.git ~/path/to/nael
 
 (add-to-list 'load-path "~/path/to/nael/nael")
-;; (add-to-list 'load-path "~/path/to/nael/nael-lsp")
 
 ;; Option 1@comma{} eager loading:
 (require 'nael)
-;; (require 'nael-lsp)
 
 ;; Option 2@comma{} lazy loading:
-;; cd ~/path/to/nael && ./build.el autoloads
+;; cd ~/path/to/nael && make autoloads
 ;; (require 'nael-autoloads)
-;; (require 'nael-lsp-autoloads)
 
 ;; Optionally@comma{} make readme available as info manual:
 (require 'info)
@@ -451,23 +444,17 @@ In your Emacs session@comma{} select packages per @code{package-vc-selected-pack
 
 (setopt package-vc-selected-packages
         '((nael
-           :doc "nael/README.org"
+           :doc "README.org"
            :lisp-dir "nael"
-           :url "https://codeberg.org/mekeor/nael.git")
-       ;; (nael-lsp
-       ;;  :lisp-dir "nael-lsp"
-       ;;  :url "https://codeberg.org/mekeor/nael.git")
-          ))
+           :url "https://codeberg.org/mekeor/nael.git")))
 
 (package-initialize)
 
 ;; Option 1@comma{} lazy loading:
 (require 'nael-autoloads)
-;; (require 'nael-lsp-autoloads)
 
 ;; Option 2@comma{} eager loading:
 ;; (require 'nael)
-;; (require 'nael-lsp)
 @end lisp
 
 @item
@@ -478,14 +465,9 @@ Since version 30 from 2025@comma{} Emacs' popular @code{use-package} macro suppo
 
 @lisp
 (use-package nael
-  :vc ( :doc "nael/README.org"
+  :vc ( :doc "README.org"
         :lisp-dir "nael"
         :url "https://codeberg.org/mekeor/nael.git"))
-
-;; (use-package nael-lsp
-;;   :after nael
-;;   :vc ( :lisp-dir "nael-lsp"
-;;         :url "https://codeberg.org/mekeor/nael.git"))
 @end lisp
 @end enumerate
 
@@ -509,6 +491,8 @@ Since version 30 from 2025@comma{} Emacs' popular @code{use-package} macro suppo
 @item
 Nael now requires Emacs version 31.1 (instead of 30.1).
 @item
+Removed: The @code{nael-lsp} package@comma{} and with it support for lsp-mode.  Nael supports Eglot as LSP client.
+@item
 New: Repeating @samp{TAB} cycles the line through the columns of the enclosing blocks; see @code{nael-indent-cycle}.
 @item
 New: Indentation leaves alone the lines of commands that the Lean server has accepted@comma{} unless you indent a line explicitly with @samp{TAB}; see @code{nael-indent-keep-checked}.
@@ -521,7 +505,7 @@ New: @code{hs-minor-mode} folds the proofs of theorems@comma{} with the help of 
 @item
 New: An info view for the tactic state and the expected type at point@comma{} replacing ElDoc for this purpose; see the @emph{Info view} sections of the @emph{Usage} and @emph{Configuration} chapters.  It updates about 0.1 seconds after point comes to rest instead of ElDoc's 0.5 seconds@comma{} never displays a goal for a position point has already left@comma{} keeps its size@comma{} and can be pinned to a location with @samp{C-c C-p}.  Set @code{nael-prepare-infoview} to @samp{nil} to keep using ElDoc.
 @item
-The info view shows Lean's interactive goals (the RPC procedures @code{Lean.Widget.getInteractiveGoals} and @code{getInteractiveTermGoal}) instead of plain text: hypotheses@comma{} targets@comma{} case labels@comma{} @code{let} values and goal diffs keep their structure and the server's formatting@comma{} and each subexpression carries its information from the server for features to come@comma{} such as hovering over a subterm.  Lean's remote procedure calls are implemented in @code{nael-rpc}@comma{} for Eglot and lsp-mode alike.
+The info view shows Lean's interactive goals (the RPC procedures @code{Lean.Widget.getInteractiveGoals} and @code{getInteractiveTermGoal}) instead of plain text: hypotheses@comma{} targets@comma{} case labels@comma{} @code{let} values and goal diffs keep their structure and the server's formatting@comma{} and each subexpression carries its information from the server for features to come@comma{} such as hovering over a subterm.  Lean's remote procedure calls are implemented in @code{nael-rpc}.
 @item
 New: A @emph{Messages} section in the info view shows the diagnostics on the line of point from Lean's interactive diagnostics (@code{Lean.Widget.getInteractiveDiagnostics})@comma{} with expressions@comma{} goals and expandable traces whose children are fetched on demand.  Nael now sends Lean the initialization option @samp{hasWidgets}; see @code{nael-rpc-has-widgets}.
 @item

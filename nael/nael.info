@@ -19,7 +19,7 @@ able to use
 code folding in Lean.  Consider this fork to be low-quality and
 unsupported.
 
-   Nael is a set of packages that extend GNU Emacs
+   Nael is a package that extends GNU Emacs
 (https://www.gnu.org/software/emacs/) for the Lean
 (https://lean-lang.org) language.  It is a radically refactored fork of
 Lean4-Mode (https://github.com/leanprover-community/lean4-mode) with
@@ -48,9 +48,7 @@ in vscode-lean
 that many are familiar with, including pinning a goal while you look
 elsewhere.  (Alternatively, ElDoc
 (https://www.gnu.org/software/emacs/manual/html_node/emacs/Programming-Language-Doc.html)
-can display it.)  Similarly, the separate package ‘nael-lsp’ may be
-installed when lsp-mode (https://github.com/emacs-lsp/lsp-mode) is
-preferred as LSP client.
+can display it.)
 
 * Menu:
 
@@ -123,15 +121,12 @@ Language Server Protocol (LSP):
      buffer: hover documentation (unless the info view shows it) and
      signatures at point, and also the tactic state and expected type if
      the info view is disabled (see below).
-   • ‘C-c C-l’ (‘lsp’) starts lsp-mode, an alternative LSP client.  The
-     key is only bound if ‘nael-lsp’ is (auto)loaded.
 
    Info view (tactic state, expected type, messages and hover):
 
-   • The info view turns on by itself once Eglot or lsp-mode manages the
-     buffer.  The window ‘*nael-info*’ follows point: it shows the
-     tactic state where there is one and the expected type where there
-     is none.
+   • The info view turns on by itself once Eglot manages the buffer.
+     The window ‘*nael-info*’ follows point: it shows the tactic state
+     where there is one and the expected type where there is none.
    • ‘C-c C-v’ (‘nael-infoview-display’) displays the info view, turning
      it on in the current buffer if necessary.
    • ‘C-c C-p’ (‘nael-infoview-pin’) pins the info view at its current
@@ -322,8 +317,8 @@ You can bind custom keys in ‘nael-mode-map’ like this:
 
      (keymap-set nael-mode-map "C-c ." #'highlight-symbol-at-point)
 
-   To automatically enable features (e.g.  Eglot or lsp-mode) when Nael
-is started, customize ‘nael-mode-hook’ as follows:
+   To automatically enable features (e.g.  Eglot) when Nael is started,
+customize ‘nael-mode-hook’ as follows:
 
      (add-hook 'nael-mode-hook #'eglot-ensure)
 
@@ -389,18 +384,18 @@ File: nael.info,  Node: Semantic highlighting,  Next: Indentation,  Prev: Highli
 3.3 Semantic highlighting
 =========================
 
-When Eglot or lsp-mode is attached, the Lean language server supplies
-semantic highlighting of its own: it tells keywords and local variables
-apart for sure where it has elaborated the code, even in notations,
-macros and commands that the tree-sitter grammar does not know.  Nael
-hands highlighting over from tree-sitter to the server there
+When Eglot is attached, the Lean language server supplies semantic
+highlighting of its own: it tells keywords and local variables apart for
+sure where it has elaborated the code, even in notations, macros and
+commands that the tree-sitter grammar does not know.  Nael hands
+highlighting over from tree-sitter to the server there
 (‘nael-semantic-mode’), rather than adding the server's faces on top of
 tree-sitter's, which would let tree-sitter's mistakes show through:
 
    • Nael requests the server's semantic tokens itself, after you pause
      typing and as the server makes progress, and turns the client's own
-     semantic highlighting (‘eglot-semantic-tokens-mode’,
-     ‘lsp-semantic-tokens-mode’) off in Nael buffers meanwhile.
+     semantic highlighting (‘eglot-semantic-tokens-mode’) off in Nael
+     buffers meanwhile.
    • The tokens count for the text that the server had elaborated when
      they were requested.  An edit hands the top-level command it
      touches, and everything after it, back to tree-sitter until the
@@ -485,9 +480,9 @@ File: nael.info,  Node: Info view,  Next: Elaboration progress,  Prev: Indentati
 =============
 
 ‘nael-prepare-infoview’, ‘t’ by default, turns ‘nael-infoview-mode’ on
-whenever Eglot or lsp-mode starts managing a Nael buffer, and off when
-it stops.  While the mode is on, ElDoc no longer shows the tactic state
-and expected type; it keeps showing everything else.  Set the option to
+whenever Eglot starts managing a Nael buffer, and off when it stops.
+While the mode is on, ElDoc no longer shows the tactic state and
+expected type; it keeps showing everything else.  Set the option to
 ‘nil’ to have ElDoc show goals as in previous versions; ‘C-c C-v’ then
 still turns on the info view for one buffer.
 
@@ -535,10 +530,9 @@ renders the section's markdown: ‘auto’ (the default) prefers
 ‘markdown-ts-view-mode’, which is built into Emacs 31 but needs the
 ‘markdown’ and ‘markdown-inline’ tree-sitter grammars, then
 ‘gfm-view-mode’; ‘nil’ means plain text.  Nael keeps hover out of the
-echo area by putting a wrapper in place of the LSP client's ElDoc hover
-function (‘eglot-hover-eldoc-function’ or ‘lsp-eldoc-function’) in
-‘eldoc-documentation-functions’, in Nael buffers where
-‘nael-infoview-mode’ is on.
+echo area by putting a wrapper in place of Eglot's ElDoc hover function
+(‘eglot-hover-eldoc-function’) in ‘eldoc-documentation-functions’, in
+Nael buffers where ‘nael-infoview-mode’ is on.
 
    ‘nael-infoview-dim-delay’, 0.3 seconds by default, is how long a
 section may wait for the language server before it is dimmed as
@@ -568,10 +562,10 @@ File: nael.info,  Node: Elaboration progress,  Next: Restarting files,  Prev: In
 ========================
 
 Nael displays the ‘$/lean/fileProgress’ notifications of the Lean
-server, with Eglot as well as with lsp-mode.  Each of the three displays
-can be turned off: ‘nael-progress-show-mode-line’,
-‘nael-progress-show-shading’ and ‘nael-progress-show-fringe’, all ‘t’ by
-default.  The fringe bar is only shown on graphical frames.
+server.  Each of the three displays can be turned off:
+‘nael-progress-show-mode-line’, ‘nael-progress-show-shading’ and
+‘nael-progress-show-fringe’, all ‘t’ by default.  The fringe bar is only
+shown on graphical frames.
 
    The percentage in the mode line is the share of the buffer, by
 characters, before the first line that is still being elaborated; it
@@ -609,7 +603,7 @@ only for files that it does not manage).  Nael recognizes it, and the
 header error _Imports are out of date and must be rebuilt_, by
 ‘nael-stale-imports-regexp’.  It restarts a file by closing and opening
 it again in the server, with the parameter ‘dependencyBuildMode’ set to
-‘once’; Eglot and lsp-mode alike.
+‘once’.
 
    ‘nael-auto-restart’, ‘focused’ by default, restarts the buffer in the
 selected window of a focused frame (on a terminal, the selected window
@@ -657,8 +651,8 @@ the input method translates abbreviations while they are typed.  Set
 ‘nael-input-capf’ to ‘nil’ to do without.
 
    The abbreviations come from the official Lean plugin for VS Code,
-which is a Git submodule of Nael's repository; ‘./build.el input-method’
-generates ‘nael/nael-input-rules.el’ from it.
+which is a Git submodule of Nael's repository; ‘emacs -x build.el
+input-method’ generates ‘nael/nael-input-rules.el’ from it.
 
 
 File: nael.info,  Node: Installation,  Next: Changelog,  Prev: Configuration,  Up: Top
@@ -672,8 +666,8 @@ support, which is the default since Emacs 29.  Evaluate
 tree-sitter grammar; see the _Grammar_ section of the _Configuration_
 chapter above.
 
-   Nael's LSP-based features (via Eglot or lsp-mode), require Lean
-version 4 to be installed (https://lean-lang.org/install/manual/).
+   Nael's LSP-based features (via Eglot) require Lean version 4 to be
+installed (https://lean-lang.org/install/manual/).
 
    Optionally, if Cape (https://github.com/minad/cape) is installed,
 Nael uses it to complete the abbreviations of its input method at point;
@@ -691,11 +685,10 @@ File: nael.info,  Node: Installation from Melpa,  Next: Installation from Source
 4.1 Installation from Melpa
 ===========================
 
-‘nael’ and ‘nael-lsp’ packages are available on Melpa
-(https://melpa.org/#/nael) (and Melpa-Stable
-(https://stable.melpa.org/#/nael)).  To install, first add the
-package-archive by adding this code to your Emacs initialization file
-and evaluating it interactively.
+The ‘nael’ package is available on Melpa (https://melpa.org/#/nael) (and
+Melpa-Stable (https://stable.melpa.org/#/nael)).  To install, first add
+the package-archive by adding this code to your Emacs initialization
+file and evaluating it interactively.
 
      (require 'package)
      (add-to-list 'package-archives '("melpa" . "https://melpa.org/packages/") t)
@@ -715,10 +708,6 @@ File: nael.info,  Node: Installation from Sources,  Prev: Installation from Melp
 4.2 Installation from Sources
 =============================
 
-When installing ‘nael-lsp’ from sources, lsp-mode might not be pulled in
-and installed as dependency automatically, i.e.  you might need to
-install it manually beforehand.
-
 * Menu:
 
 * Manual Installation::
@@ -737,16 +726,13 @@ autoloads-file needs to be build beforehand.
      ;; git clone https://codeberg.org/mekeor/nael.git ~/path/to/nael
 
      (add-to-list 'load-path "~/path/to/nael/nael")
-     ;; (add-to-list 'load-path "~/path/to/nael/nael-lsp")
 
      ;; Option 1, eager loading:
      (require 'nael)
-     ;; (require 'nael-lsp)
 
      ;; Option 2, lazy loading:
-     ;; cd ~/path/to/nael && ./build.el autoloads
+     ;; cd ~/path/to/nael && make autoloads
      ;; (require 'nael-autoloads)
-     ;; (require 'nael-lsp-autoloads)
 
      ;; Optionally, make readme available as info manual:
      (require 'info)
@@ -780,23 +766,17 @@ repository instead of just the package-specific ones.)
 
           (setopt package-vc-selected-packages
                   '((nael
-                     :doc "nael/README.org"
+                     :doc "README.org"
                      :lisp-dir "nael"
-                     :url "https://codeberg.org/mekeor/nael.git")
-                 ;; (nael-lsp
-                 ;;  :lisp-dir "nael-lsp"
-                 ;;  :url "https://codeberg.org/mekeor/nael.git")
-                    ))
+                     :url "https://codeberg.org/mekeor/nael.git")))
 
           (package-initialize)
 
           ;; Option 1, lazy loading:
           (require 'nael-autoloads)
-          ;; (require 'nael-lsp-autoloads)
 
           ;; Option 2, eager loading:
           ;; (require 'nael)
-          ;; (require 'nael-lsp)
 
   2. Installation via ‘use-package’ ‘:vc’
 
@@ -808,14 +788,9 @@ repository instead of just the package-specific ones.)
      like ‘:mode’.  I.e.  lazy-loading should work out of the box.)
 
           (use-package nael
-            :vc ( :doc "nael/README.org"
+            :vc ( :doc "README.org"
                   :lisp-dir "nael"
                   :url "https://codeberg.org/mekeor/nael.git"))
-
-          ;; (use-package nael-lsp
-          ;;   :after nael
-          ;;   :vc ( :lisp-dir "nael-lsp"
-          ;;         :url "https://codeberg.org/mekeor/nael.git"))
 
 
 File: nael.info,  Node: Changelog,  Next: License and Maintenance,  Prev: Installation,  Up: Top
@@ -840,6 +815,8 @@ File: nael.info,  Node: Unreleased,  Next: Version 090 from 2026-10-07,  Up: Cha
 ==============
 
    • Nael now requires Emacs version 31.1 (instead of 30.1).
+   • Removed: The ‘nael-lsp’ package, and with it support for lsp-mode.
+     Nael supports Eglot as LSP client.
    • New: Repeating ‘TAB’ cycles the line through the columns of the
      enclosing blocks; see ‘nael-indent-cycle’.
    • New: Indentation leaves alone the lines of commands that the Lean
@@ -879,8 +856,7 @@ File: nael.info,  Node: Unreleased,  Next: Version 090 from 2026-10-07,  Up: Cha
      values and goal diffs keep their structure and the server's
      formatting, and each subexpression carries its information from the
      server for features to come, such as hovering over a subterm.
-     Lean's remote procedure calls are implemented in ‘nael-rpc’, for
-     Eglot and lsp-mode alike.
+     Lean's remote procedure calls are implemented in ‘nael-rpc’.
    • New: A _Messages_ section in the info view shows the diagnostics on
      the line of point from Lean's interactive diagnostics
      (‘Lean.Widget.getInteractiveDiagnostics’), with expressions, goals
@@ -1059,33 +1035,33 @@ GPL-3.0.
 
 Tag Table:
 Node: Top192
-Node: Get Started3437
-Node: Usage4033
-Node: Configuration15173
-Node: Grammar16060
-Node: Highlighting17196
-Node: Semantic highlighting18099
-Node: Indentation21537
-Node: Info view22798
-Node: Elaboration progress27479
-Node: Restarting files29028
-Node: Input method30890
-Node: Installation32538
-Node: Installation from Melpa33416
-Node: Installation from Sources34452
-Node: Manual Installation34860
-Node: Installation via package-vc35796
-Ref: Installation via package-vc-selected-packages36469
-Ref: Installation via use-package vc37566
-Node: Changelog38384
-Node: Unreleased38906
-Node: Version 090 from 2026-10-0745040
-Node: Version 082 from 2026-02-2247470
-Node: Version 080 from 2026-12-1647866
-Node: Version 070 from 2025-12-1548511
-Node: Version 062 from 2025-11-3049110
-Node: Version 060 from 2025-11-3049463
-Node: License and Maintenance50561
+Node: Get Started3283
+Node: Usage3879
+Node: Configuration14861
+Node: Grammar15736
+Node: Highlighting16872
+Node: Semantic highlighting17775
+Node: Indentation21169
+Node: Info view22430
+Node: Elaboration progress27061
+Node: Restarting files28573
+Node: Input method30409
+Node: Installation32064
+Node: Installation from Melpa32929
+Node: Installation from Sources33948
+Node: Manual Installation34179
+Node: Installation via package-vc34984
+Ref: Installation via package-vc-selected-packages35657
+Ref: Installation via use-package vc36514
+Node: Changelog37155
+Node: Unreleased37677
+Node: Version 090 from 2026-10-0743894
+Node: Version 082 from 2026-02-2246324
+Node: Version 080 from 2026-12-1646720
+Node: Version 070 from 2025-12-1547365
+Node: Version 062 from 2025-11-3047964
+Node: Version 060 from 2025-11-3048317
+Node: License and Maintenance49415
 
 End Tag Table
 

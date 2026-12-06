@@ -27,7 +27,7 @@ Point is where the `@' in TEXT was; the `@' itself is deleted."
   `(progn
      (skip-unless (treesit-ready-p 'lean t))
      (with-temp-buffer
-       (let ((nael-prepare-eglot nil) (nael-prepare-lsp nil)
+       (let ((nael-prepare-eglot nil)
              (nael-prepare-infoview nil) (nael-input-method nil)
              (last-command nil))
          (insert ,text)
@@ -195,7 +195,7 @@ def filterAuxM (f : α → m Bool) : List α → List α → m (List α)
 That is (HAVE COMPUTED): the column it has in TEXT, which is in Lean
 style already, and the one that Nael computes for it."
   (with-temp-buffer
-    (let ((nael-prepare-eglot nil) (nael-prepare-lsp nil)
+    (let ((nael-prepare-eglot nil)
           (nael-prepare-infoview nil) (nael-input-method nil))
       (insert text)
       (nael-mode)

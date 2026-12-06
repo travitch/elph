@@ -100,7 +100,6 @@ documents are killed afterwards."
             (nael-loogle-scratch-idle-time nil)
             (nael-loogle--scratches (make-hash-table :test #'equal))
             (nael-prepare-eglot nil)
-            (nael-prepare-lsp nil)
             (nael-mode-hook nil))
        (write-region "leanprover/lean4:v4.36.0\n" nil
                      (expand-file-name "lean-toolchain"

@@ -2388,9 +2388,7 @@ For example, a module it imports does not exist.")
 (defvar nael-mode-hook)
 (defvar nael-semantic-highlighting)
 (defvar nael-infoview-location-function)
-(defvar lsp-managed-mode)
 (declare-function nael-mode "nael")
-(declare-function lsp-deferred "ext:lsp-mode")
 (declare-function nael-progress-frontier "nael-progress")
 
 ;;;;; Headers and bodies
@@ -2516,14 +2514,12 @@ its imports; the body is replaced."
 
 (defun nael-loogle--scratch-create (root origin)
   "Make the scratch document of the project ROOT, or return nil.
-ORIGIN is a buffer managed by a language server: the document is
-managed by the same client, and by the same server, or not made."
+ORIGIN is a buffer managed by Eglot: the document is managed by the
+same server, or not made."
   (let* ((file (expand-file-name nael-loogle-scratch-file root))
          (buffer (generate-new-buffer
                   (format " *nael-loogle-scratch %s*"
-                          (abbreviate-file-name root))))
-         (lsp (and (boundp 'lsp-managed-mode)
-                   (buffer-local-value 'lsp-managed-mode origin))))
+                          (abbreviate-file-name root)))))
     (with-current-buffer buffer
       (setq default-directory root
             buffer-file-name file
@@ -2548,13 +2544,10 @@ managed by the same client, and by the same server, or not made."
         ;; Runs `after-change-major-mode-hook', where Eglot starts
         ;; managing the buffer if a server runs for the project.
         (run-mode-hooks))
-      (when (and lsp (fboundp 'lsp-deferred))
-        (lsp-deferred))
       (set-buffer-modified-p nil))
-    (if (or lsp
-            (let ((connection (nael-loogle--connection buffer)))
-              (and connection
-                   (eq connection (nael-loogle--connection origin)))))
+    (if (let ((connection (nael-loogle--connection buffer)))
+          (and connection
+               (eq connection (nael-loogle--connection origin))))
         (puthash root buffer nael-loogle--scratches)
       (kill-buffer buffer)
       nil)))

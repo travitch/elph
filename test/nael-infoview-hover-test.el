@@ -487,8 +487,7 @@ window."
   (with-temp-buffer
     (let ((managed t))
       (cl-letf (((symbol-function 'nael-infoview-lean--eglot-managed-p)
-                 (lambda () managed))
-                ((symbol-function 'nael-infoview-lean--lsp-managed-p) #'ignore))
+                 (lambda () managed)))
         ;; As Eglot does.
         (dolist (f '(sig eglot-hover-eldoc-function highlight))
           (add-hook 'eldoc-documentation-functions f t t))

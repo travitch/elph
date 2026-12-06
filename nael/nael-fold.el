@@ -130,24 +130,17 @@ Each is (BEG . END), two markers; END advances with insertions.")
 
 ;;;; Document symbols
 
-(defun nael-fold--get (object key)
-  "Return the value of KEY, a keyword, in OBJECT, a JSON object.
-OBJECT is a plist (Eglot) or a hash table with string keys (lsp-mode)."
-  (if (hash-table-p object)
-      (gethash (substring (symbol-name key) 1) object)
-    (plist-get object key)))
-
 (defun nael-fold--declaration-ranges (symbols)
   "Return the LSP ranges of the declarations among SYMBOLS, recursively.
 SYMBOLS is a sequence of DocumentSymbol objects: declarations, and
 namespaces and sections with the declarations in them as children."
   (let ((ranges nil))
     (seq-doseq (symbol symbols)
-      (if (eql (nael-fold--get symbol :kind) nael-fold--declaration-kind)
-          (push (nael-fold--get symbol :range) ranges)
+      (if (eql (plist-get symbol :kind) nael-fold--declaration-kind)
+          (push (plist-get symbol :range) ranges)
         (setq ranges
               (nconc (nreverse (nael-fold--declaration-ranges
-                                (nael-fold--get symbol :children)))
+                                (plist-get symbol :children)))
                      ranges))))
     (nreverse ranges)))
 
@@ -164,12 +157,12 @@ namespaces and sections with the declarations in them as children."
   "Return the buffer position of the LSP POSITION.
 STARTS is the vector of `nael-fold--line-starts'.  Positions beyond the
 end of a line or of the buffer are moved back to it."
-  (let ((line (nael-fold--get position :line)))
+  (let ((line (plist-get position :line)))
     (if (>= line (length starts))
         (point-max)
       (save-excursion
         (goto-char (aref starts line))
-        (nael-progress-forward-utf16 (nael-fold--get position :character)
+        (nael-progress-forward-utf16 (plist-get position :character)
                                      (line-end-position))
         (point)))))
 
@@ -190,9 +183,9 @@ end of a line or of the buffer are moved back to it."
                         (mapcar
                          (lambda (range)
                            (let ((beg (nael-fold--position
-                                       starts (nael-fold--get range :start)))
+                                       starts (plist-get range :start)))
                                  (end (nael-fold--position
-                                       starts (nael-fold--get range :end))))
+                                       starts (plist-get range :end))))
                              (and (< beg end) (cons beg end))))
                          (nael-fold--declaration-ranges symbols)))))
       (nael-fold--drop-symbols)

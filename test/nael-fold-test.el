@@ -27,7 +27,7 @@ Point is at the beginning of the buffer."
   `(progn
      (skip-unless (treesit-ready-p 'lean t))
      (nael-rpc-test-with-source
-       (let ((nael-prepare-eglot nil) (nael-prepare-lsp nil)
+       (let ((nael-prepare-eglot nil)
              (nael-prepare-infoview nil) (nael-input-method nil))
          (insert ,text)
          (nael-mode)

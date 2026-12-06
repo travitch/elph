@@ -11,11 +11,11 @@
 ;; server knows better, where it has elaborated the code: its semantic
 ;; tokens (`textDocument/semanticTokens/full') tell keywords and local
 ;; variables apart for sure, even in notations and commands that the
-;; grammar does not know.  The LSP clients' own semantic highlighting
-;; (`eglot-semantic-tokens-mode', `lsp-semantic-tokens-mode') adds the
-;; server's faces on top of tree-sitter's, so that wrong tree-sitter
-;; faces leak through wherever the grammar misparses.  This file hands
-;; highlighting over instead:
+;; grammar does not know.  Eglot's own semantic highlighting
+;; (`eglot-semantic-tokens-mode') adds the server's faces on top of
+;; tree-sitter's, so that wrong tree-sitter faces leak through
+;; wherever the grammar misparses.  This file hands highlighting over
+;; instead:
 ;;
 ;; - Nael requests the tokens itself, through `nael-rpc''s transports,
 ;;   while `nael-semantic-mode' is on; the LSP glue turns the client's
@@ -75,12 +75,11 @@
 (defcustom nael-semantic-highlighting t
   "Whether Nael takes the Lean server's semantic highlighting over.
 
-If non-nil, `nael-semantic-mode' is turned on in Nael buffers that
-Eglot or lsp-mode manages: Nael requests the semantic tokens of the
-server itself and hands highlighting over from tree-sitter to them
-where the server has elaborated the code, as set by
-`nael-semantic-treesit-policy'.  The client's own semantic highlighting
-is turned off in these buffers.
+If non-nil, `nael-semantic-mode' is turned on in Nael buffers that Eglot
+manages: Nael requests the semantic tokens of the server itself and
+hands highlighting over from tree-sitter to them where the server has
+elaborated the code, as set by `nael-semantic-treesit-policy'.  The
+client's own semantic highlighting is turned off in these buffers.
 
 If nil, tree-sitter highlights everything, and the client's semantic
 highlighting, if any, adds its faces on top, as without Nael's."

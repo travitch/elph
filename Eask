@@ -1,10 +1,11 @@
 ;; -*- mode: eask; lexical-binding: t -*-
 
-;; Development setup for the `nael' package.  `nael-lsp' is not
-;; covered: it depends on `lsp-mode', which the tests do not need.
+;; Development setup for the `nael' package.
 ;;
 ;;   eask test ert test/*-test.el    run the tests
 ;;   eask run script test            the same
+;;   eask install-deps --dev         install development dependencies
+;;   eask compile                    byte-compile the package
 
 (package "nael"
          "0.9.0"
@@ -19,4 +20,10 @@
 
 (script "test" "eask test ert test/*-test.el")
 
+(source "gnu")
+
 (depends-on "emacs" "31.1")
+
+;; Optional integrations, needed only to byte-compile them.
+(development
+ (depends-on "consult"))

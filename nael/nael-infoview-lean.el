@@ -31,12 +31,11 @@
 ;; its definition, through Lean's RPC procedures for VS Code's info
 ;; view; see the section "Information about a subexpression".
 ;;
-;; Calls go through `nael-rpc', whose transports are Eglot
-;; (`nael-eglot') and lsp-mode (`nael-lsp').  While `nael-infoview-mode'
-;; is on, Nael's ElDoc goal functions are disabled, so that ElDoc only
-;; shows the rest (hover, signatures, diagnostics).  Hover is shown by
-;; ElDoc only while the info view does not show it: the LSP client's
-;; hover function in `eldoc-documentation-functions' is replaced by a
+;; Calls go through `nael-rpc', whose transport is Eglot
+;; (`nael-eglot').  While `nael-infoview-mode' is on, Nael's ElDoc goal
+;; functions are disabled, so that ElDoc only shows the rest (hover,
+;; signatures, diagnostics).  Hover is shown by ElDoc only while the
+;; info view does not show it: Eglot's hover function in `eldoc-documentation-functions' is replaced by a
 ;; wrapper that calls it unless the following view, with a Hover
 ;; section, is visible (see `nael-infoview-lean-hover-shown-p').
 ;;
@@ -67,15 +66,10 @@
 
 (declare-function eglot-managed-p "eglot" ())
 (declare-function eglot-hover-eldoc-function "eglot" (cb &rest _))
-(declare-function lsp-eldoc-function "lsp-mode" (cb &rest _))
 (declare-function nael-eglot-eldoc-fontify "nael-eglot" (string))
 (declare-function nael-eglot-configure-when-managed "nael-eglot" ())
 (declare-function nael-eglot-eldoc-goal "nael-eglot" (cb &rest _))
 (declare-function nael-eglot-eldoc-term-goal "nael-eglot" (cb &rest _))
-(declare-function nael-lsp-configure-when-managed "nael-lsp" ())
-(declare-function nael-lsp-eldoc-goal "nael-lsp" (cb &rest _))
-(declare-function nael-lsp-eldoc-term-goal "nael-lsp" (cb &rest _))
-(defvar lsp-managed-mode)
 
 (defgroup nael-infoview-lean nil
   "Lean proof state in Nael's info view."
@@ -1523,7 +1517,7 @@ With `nael-infoview-lean-hover-definition', the definition at point is
 requested along with it.  DONE gets (:hover HOVER :definition
 DEFINITION) once both have answered; a failure of the definition
 request only leaves DEFINITION nil.  Without `nael-infoview-lean-hover',
-or if the server does not offer hover (or the client ignores it, see
+or if the server does not offer hover (or Eglot ignores it, see
 `eglot-ignored-server-capabilities'), answer at once with nothing,
 which hides the section."
   (if (not (and nael-infoview-lean-hover
@@ -1607,19 +1601,17 @@ server's new worker for the file."
 
 ;;;###autoload
 (defun nael-infoview-lean-when-managed ()
-  "Turn `nael-infoview-mode' on while a language server manages the buffer.
-Meant for `eglot-managed-mode-hook' and `lsp-managed-mode-hook', which
-run both when management starts and when it stops; see
-`nael-prepare-infoview'."
-  (let ((managed (or (and (fboundp 'eglot-managed-p) (eglot-managed-p))
-                     (bound-and-true-p lsp-managed-mode))))
+  "Turn `nael-infoview-mode' on while Eglot manages the buffer.
+Meant for `eglot-managed-mode-hook', which runs both when management
+starts and when it stops; see `nael-prepare-infoview'."
+  (let ((managed (and (fboundp 'eglot-managed-p) (eglot-managed-p))))
     (unless (eq (and managed t) (and nael-infoview-mode t))
       (nael-infoview-mode (if managed 1 -1)))))
 
 ;;;;; Hover: in the info view or in the echo area
 
-;; The LSP clients put their hover function in the buffer-local
-;; `eldoc-documentation-functions' whenever they start managing a
+;; Eglot puts its hover function in the buffer-local
+;; `eldoc-documentation-functions' whenever it starts managing a
 ;; buffer.  While `nael-infoview-mode' is on, Nael replaces it there,
 ;; at the same place, by a wrapper that calls it only while the info
 ;; view does not show hover for point (`nael-infoview-lean-hover-shown-p').
@@ -1627,7 +1619,7 @@ run both when management starts and when it stops; see
 ;; arrives, so showing or hiding the view needs no change to the hook;
 ;; only the echo area and ElDoc's memory of its last request are
 ;; brought up to date then (`nael-infoview-lean--visibility-changed').
-;; The replacement is redone each time the client (re)starts managing
+;; The replacement is redone each time Eglot (re)starts managing
 ;; the buffer, after it has added its function again, and undone when
 ;; `nael-infoview-mode' is turned off.  Other buffers are not affected.
 
@@ -1664,32 +1656,12 @@ the answer is dropped."
   "Return non-nil if Eglot manages the current buffer."
   (and (fboundp 'eglot-managed-p) (eglot-managed-p)))
 
-(defun nael-infoview-lean--lsp-managed-p ()
-  "Return non-nil if lsp-mode manages the current buffer."
-  (bound-and-true-p lsp-managed-mode))
-
 (defun nael-infoview-lean-eglot-hover-eldoc (callback &rest args)
   "`eglot-hover-eldoc-function', unless the info view shows hover.
 CALLBACK and ARGS are passed on.  See `nael-infoview-lean-hover-shown-p'."
   (when (nael-infoview-lean--eglot-managed-p)
     (nael-infoview-lean--hover-eldoc #'eglot-hover-eldoc-function
                                      callback args)))
-
-(defun nael-infoview-lean-lsp-hover-eldoc (callback &rest args)
-  "`lsp-eldoc-function', unless the info view shows hover.
-CALLBACK and ARGS are passed on.  See `nael-infoview-lean-hover-shown-p'."
-  (when (nael-infoview-lean--lsp-managed-p)
-    (nael-infoview-lean--hover-eldoc #'lsp-eldoc-function callback args)))
-
-(defconst nael-infoview-lean--hover-eldoc-functions
-  '((eglot-hover-eldoc-function nael-infoview-lean-eglot-hover-eldoc 90
-                                nael-infoview-lean--eglot-managed-p)
-    (lsp-eldoc-function nael-infoview-lean-lsp-hover-eldoc 0
-                        nael-infoview-lean--lsp-managed-p))
-  "The LSP clients' ElDoc hover functions and Nael's wrappers of them.
-Each element is (ORIGINAL WRAPPER DEPTH MANAGED-P): DEPTH is the depth
-with which the client adds ORIGINAL to `eldoc-documentation-functions',
-MANAGED-P a function that tells whether the client manages the buffer.")
 
 (defun nael-infoview-lean--replace-eldoc-function (old new depth)
   "Put NEW in place of OLD in the local `eldoc-documentation-functions'.
@@ -1709,22 +1681,21 @@ if OLD is not there."
                             (nthcdr pos functions)))))))
 
 (defun nael-infoview-lean--sync-hover-eldoc ()
-  "Wrap the LSP clients' ElDoc hover functions per `nael-infoview-mode'.
-While the mode is on, each client's hover function in the local
+  "Wrap Eglot's ElDoc hover function per `nael-infoview-mode'.
+While the mode is on, `eglot-hover-eldoc-function' in the local
 `eldoc-documentation-functions' is replaced by Nael's wrapper; while
-it is off, the client's function is put back.  The wrapper of a client
-that no longer manages the buffer is removed, as the client removed
-its own function."
-  (pcase-dolist (`(,original ,wrapper ,depth ,managed-p)
-                 nael-infoview-lean--hover-eldoc-functions)
-    (cond ((not (funcall managed-p))
+it is off, Eglot's function is put back.  Once Eglot no longer manages
+the buffer, the wrapper is removed, as Eglot removed its own function.
+90 is the depth with which Eglot adds its function."
+  (let ((original #'eglot-hover-eldoc-function)
+        (wrapper #'nael-infoview-lean-eglot-hover-eldoc))
+    (cond ((not (nael-infoview-lean--eglot-managed-p))
            (remove-hook 'eldoc-documentation-functions wrapper t))
           ((bound-and-true-p nael-infoview-mode)
-           (nael-infoview-lean--replace-eldoc-function original wrapper
-                                                       depth))
+           (nael-infoview-lean--replace-eldoc-function original wrapper 90))
           (t
            (nael-infoview-lean--replace-eldoc-function wrapper original
-                                                       depth)))))
+                                                       90)))))
 
 (defvar eldoc--last-request-state)
 
@@ -1762,21 +1733,18 @@ is cleared from the echo area, and not shown again by ElDoc's
 
 (defun nael-infoview-lean--toggle-eldoc ()
   "Disable Nael's ElDoc goal functions while `nael-infoview-mode' is on.
-Restore them when it is turned off.  Wrap or unwrap the LSP client's
-hover function; see `nael-infoview-lean--sync-hover-eldoc'."
+Restore them when it is turned off.  Wrap or unwrap Eglot's hover
+function; see `nael-infoview-lean--sync-hover-eldoc'."
   (if nael-infoview-mode
-      (dolist (f '(nael-eglot-eldoc-goal nael-eglot-eldoc-term-goal
-                   nael-lsp-eldoc-goal nael-lsp-eldoc-term-goal))
+      (dolist (f '(nael-eglot-eldoc-goal nael-eglot-eldoc-term-goal))
         (remove-hook 'eldoc-documentation-functions f t))
-    (cond ((and (fboundp 'eglot-managed-p) (eglot-managed-p))
-           (nael-eglot-configure-when-managed))
-          ((bound-and-true-p lsp-managed-mode)
-           (nael-lsp-configure-when-managed))))
+    (when (nael-infoview-lean--eglot-managed-p)
+      (nael-eglot-configure-when-managed)))
   (nael-infoview-lean--sync-hover-eldoc))
 
 (defun nael-infoview-lean--managed ()
-  "Set up this buffer when a language server starts or stops managing it.
-Wrap the client's ElDoc hover function, which it adds afresh, and
+  "Set up this buffer when Eglot starts or stops managing it.
+Wrap Eglot's ElDoc hover function, which it adds afresh, and
 refresh the views."
   (nael-infoview-lean--sync-hover-eldoc)
   (when nael-infoview-mode
@@ -1787,11 +1755,8 @@ refresh the views."
   (when (derived-mode-p 'nael-mode)
     (nael-infoview-lean--toggle-eldoc)
     (if nael-infoview-mode
-        (progn
-          (add-hook 'eglot-managed-mode-hook #'nael-infoview-lean--managed 90 t)
-          (add-hook 'lsp-managed-mode-hook #'nael-infoview-lean--managed 90 t))
-      (remove-hook 'eglot-managed-mode-hook #'nael-infoview-lean--managed t)
-      (remove-hook 'lsp-managed-mode-hook #'nael-infoview-lean--managed t))))
+        (add-hook 'eglot-managed-mode-hook #'nael-infoview-lean--managed 90 t)
+      (remove-hook 'eglot-managed-mode-hook #'nael-infoview-lean--managed t))))
 
 (add-hook 'nael-infoview-mode-hook #'nael-infoview-lean--mode-hook)
 

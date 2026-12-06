@@ -24,8 +24,7 @@
 ;; This file knows nothing about any LSP client.  A client calls
 ;; `nael-progress-update' with the ranges of a notification, converted
 ;; with `nael-progress-ranges-from-lsp', and `nael-progress-clear' when
-;; it stops managing a buffer.  The Eglot side lives in `nael-eglot',
-;; the lsp-mode side in `nael-lsp'.
+;; it stops managing a buffer.  The Eglot side lives in `nael-eglot'.
 ;;
 ;; Notifications are not rendered right away: the latest one is kept
 ;; and rendered after `nael-progress-delay', so a burst costs one
@@ -182,31 +181,23 @@ Each is called with the buffer, from `nael-progress-update', once
 
 ;;;; Conversion from LSP
 
-(defun nael-progress--get (object key)
-  "Return the value of KEY, a keyword, in OBJECT, a JSON object.
-OBJECT is a plist (Eglot, or lsp-mode with `lsp-use-plists') or a
-hash table with string keys (lsp-mode)."
-  (if (hash-table-p object)
-      (gethash (substring (symbol-name key) 1) object)
-    (plist-get object key)))
-
 ;;;###autoload
 (defun nael-progress-ranges-from-lsp (processing)
   "Convert PROCESSING to a list of ranges for `nael-progress-update'.
 PROCESSING is the `processing' array of the parameters of a
 `$/lean/fileProgress' notification, as a vector or list of JSON
-objects, each a plist or a hash table."
+objects, each a plist."
   (mapcar
    (lambda (info)
-     (let* ((range (nael-progress--get info :range))
-            (start (nael-progress--get range :start))
-            (end (nael-progress--get range :end)))
-       (list (cons (nael-progress--get start :line)
-                   (nael-progress--get start :character))
-             (cons (nael-progress--get end :line)
-                   (nael-progress--get end :character))
+     (let* ((range (plist-get info :range))
+            (start (plist-get range :start))
+            (end (plist-get range :end)))
+       (list (cons (plist-get start :line)
+                   (plist-get start :character))
+             (cons (plist-get end :line)
+                   (plist-get end :character))
              ;; The kind is optional and defaults to 1, processing.
-             (if (eql (nael-progress--get info :kind) 2)
+             (if (eql (plist-get info :kind) 2)
                  'fatal-error
                'processing))))
    (append processing nil)))
