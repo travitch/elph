@@ -78,6 +78,7 @@
 (declare-function nael-infoview-lean-when-managed "nael-infoview-lean" ())
 (autoload 'nael-semantic-fontify-region "nael-semantic")
 (autoload 'nael-restart-file "nael-restart" nil t)
+(autoload 'nael-loogle "nael-loogle" nil t)
 (autoload 'nael-fold-setup-hideshow "nael-fold")
 
 (defgroup nael nil
@@ -1175,6 +1176,7 @@ and off when it stops.  ElDoc keeps showing everything else."
   "C-c C-c" #'project-compile
   "C-c C-e" #'eglot
   "C-c C-k" #'nael-abbrev-help
+  "C-c C-l" #'nael-loogle
   "C-c C-p" #'nael-infoview-pin
   "C-c C-r" #'nael-restart-file
   "C-c C-t" #'nael-infoview-toggle

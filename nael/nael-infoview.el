@@ -10,7 +10,7 @@
 ;; An "info view" is a buffer that shows several kinds of state about
 ;; one location of a source buffer, each in its own section: for Lean,
 ;; the tactic state and the expected type.  It replaces ElDoc for this
-;; purpose, see GOAL-VIEWER-DESIGN.md for the reasons and the design.
+;; purpose.
 ;;
 ;; This file is the generic part.  It knows nothing about Lean or about
 ;; any LSP client:
@@ -158,11 +158,13 @@ PROPS is a property list:
 `:key', if non-nil, is a function of the payload; when two consecutive
   payloads have `equal' keys, the previous body is reused unrendered.
 `:describe-empty', if non-nil, is a function of the payload of an empty
-  response, returning a short note for the header (\"no goals\").
+  response, returning a short note for the header (\"no goals\"), or
+  nil for none.  Without it, the note is \"none here\".
 `:empty-policy' is what an empty response does to the section:
   `keep-dimmed' (the default) keeps the previous body, dimmed, and adds
   the note to the header; `hide' removes the section; `placeholder'
-  keeps only the header with the note.
+  keeps only the header with the note, or removes the section if there
+  is no note.
 `:suppress-when' is a list of source names: while any of them has a
   non-empty result in the same view, this section is hidden.
 `:release', if non-nil, is a function of the payload of a successful
@@ -593,7 +595,8 @@ The value is (HEADER BODY DIMMED), or nil to hide the section."
      ((eq status 'ok) (list header content late))
      ((eq status 'error) (list header content t))
      ((eq policy 'hide) nil)
-     ((eq policy 'placeholder) (list header nil nil))
+     ((eq policy 'placeholder)
+      (and (nael-infoview--section-note section) (list header nil nil)))
      ;; `keep-dimmed'
      (t (list header content t)))))
 
@@ -746,17 +749,37 @@ fold.  Return non-nil on success, nil if BEG..END is not in a body."
 
 ;;;; Source buffers
 
+(defvar-local nael-infoview-location-function nil
+  "Function that gives the location the info view shows for point, or nil.
+It is called with no argument in a source buffer, and returns a
+position.  Points with the same location are one for the following
+view: moving between them neither relocates it nor sends requests.
+For example, a buffer of search results may map every point of a
+line to the start of the line's entry.  If nil, the location is point.")
+
+(defun nael-infoview--location-at (&optional pos)
+  "Return the location of POS (default: point) in the current buffer.
+See `nael-infoview-location-function'."
+  (let ((pos (or pos (point))))
+    (or (and nael-infoview-location-function
+             (save-excursion
+               (goto-char pos)
+               (funcall nael-infoview-location-function)))
+        pos)))
+
 (defun nael-infoview--post-command ()
-  "Move the following view to point if point or the buffer changed."
+  "Move the following view to point if its location or the buffer changed.
+See `nael-infoview-location-function'."
   (setq nael-infoview--last-buffer (current-buffer))
   (let ((view nael-infoview--following))
-    (when (and (nael-infoview--visible-p view)
-               (not (and (eq (nael-infoview--location-buffer view)
-                             (current-buffer))
-                         (= (nael-infoview--view-marker view) (point))
-                         (eql (nael-infoview--view-tick view)
-                              (buffer-chars-modified-tick)))))
-      (nael-infoview--relocate view (current-buffer) (point))))
+    (when (nael-infoview--visible-p view)
+      (let ((location (nael-infoview--location-at)))
+        (unless (and (eq (nael-infoview--location-buffer view)
+                         (current-buffer))
+                     (= (nael-infoview--view-marker view) location)
+                     (eql (nael-infoview--view-tick view)
+                          (buffer-chars-modified-tick)))
+          (nael-infoview--relocate view (current-buffer) location)))))
   (nael-infoview--check-visibility))
 
 (defun nael-infoview--after-change (&rest _)
@@ -849,10 +872,13 @@ The following view's slot is then free for a new following view."
         (t (user-error "No buffer with `nael-infoview-mode'"))))
 
 (defun nael-infoview--source-point (buffer)
-  "Return point in source BUFFER, as seen from its selected window."
-  (if-let* ((window (get-buffer-window buffer)))
-      (window-point window)
-    (with-current-buffer buffer (point))))
+  "Return the location of point in source BUFFER, seen from its window.
+See `nael-infoview-location-function'."
+  (with-current-buffer buffer
+    (nael-infoview--location-at
+     (if-let* ((window (get-buffer-window buffer)))
+         (window-point window)
+       (point)))))
 
 ;;;###autoload
 (defun nael-infoview-display ()

@@ -208,6 +208,14 @@ The mode-line indicator is the variable ~nael-restart-mode-line-string~, which N
 
 Nael's Abbrev tables use the =:regexp= property which is [[https://github.com/minad/cape/discussions/158#discussioncomment-14687758][incompatible]] with [[https://github.com/company-mode/company-mode][Company]]'s ~company-abbrev~ and [[https://github.com/minad/cape][Cape]]'s ~cape-abbrev~.  Instead, Nael supports completion-at-point natively via ~nael-abbrev-capf~.  This CAPF is buffer-locally added to ~completion-at-point-functions~ whenever Abbrev mode is enabled inside Nael.  To ditch this feature, set the ~nael-abbrev-capf~ variable to =nil=.
 
+** Input method
+
+As an alternative to Abbrev mode, Nael defines the [[https://www.gnu.org/software/emacs/manual/html_node/emacs/Input-Methods.html][input method]] =Nael=, built on Emacs' Quail, with the same abbreviations: type =C-u C-\ Nael RET=, then =\alpha= to insert =α=, or =\<>= to insert =⟨⟩= with point in between.  Typing =\\= inserts a single backslash.  Being an input method, it brings Emacs' usual help: =C-h C-\= (~describe-input-method~) lists every abbreviation, and =C-u C-x == (~describe-char~) tells how to type the character at point.  To enable it in every Nael buffer:
+
+#+begin_src emacs-lisp
+(add-hook 'nael-mode-hook (lambda () (set-input-method "Nael")))
+#+end_src
+
 * Installation
 
 Nael requires Emacs version 31.1 or newer, built with tree-sitter support, which is the default since Emacs 29.  Evaluate =(treesit-available-p)= to make sure.  Nael also needs the Lean tree-sitter grammar; see the /Grammar/ section of the /Configuration/ chapter above.
