@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""A stand-in for `loogle --json --interactive', for Nael's tests.
+"""A stand-in for `loogle --json --interactive', for ELPH's tests.
 
 It follows Loogle's protocol: print "Loogle is ready.", then answer
 each line of stdin with one line of JSON, and exit on an empty line.

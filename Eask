@@ -1,22 +1,22 @@
 ;; -*- mode: eask; lexical-binding: t -*-
 
-;; Development setup for the `nael' package.
+;; Development setup for the `elph' package.
 ;;
 ;;   eask test ert test/*-test.el    run the tests
 ;;   eask run script test            the same
 ;;   eask install-deps --dev         install development dependencies
 ;;   eask compile                    byte-compile the package
 
-(package "nael"
+(package "elph"
          "0.9.0"
          "Major mode for Lean")
 
 (website-url "https://codeberg.org/mekeor/nael")
 (keywords "languages")
 
-(package-file "nael/nael.el")
+(package-file "elph/elph.el")
 
-(files "nael/*.el")
+(files "elph/*.el")
 
 (script "test" "eask test ert test/*-test.el")
 

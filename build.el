@@ -1,4 +1,4 @@
-;;; build.el --- Generate Nael's derived files  -*- lexical-binding: t; -*-
+;;; build.el --- Generate ELPH's derived files  -*- lexical-binding: t; -*-
 
 ;; Copyright © 2026 Mekeor Melire
 
@@ -15,12 +15,12 @@
 ;; arguments:
 
 ;; - Pass `input-method' to generate the Emacs-Lisp source file
-;;   `nael/nael-input-rules.el', the rules of the Quail input method
-;;   that `nael/nael-input.el' defines, based on data from the
+;;   `elph/elph-input-rules.el', the rules of the Quail input method
+;;   that `elph/elph-input.el' defines, based on data from the
 ;;   official Lean plugin for V. S. Code, which is checked out as the
 ;;   Git submodule `vendor/vscode-lean4'.
-;; - Pass `autoloads' to generate `nael/nael-autoloads.el'.
-;; - Pass `info' to generate `nael/nael.info' and `nael/nael.texi'
+;; - Pass `autoloads' to generate `elph/elph-autoloads.el'.
+;; - Pass `info' to generate `elph/elph.info' and `elph/elph.texi'
 ;;   from `README.org'.
 
 ;; If no command-line arguments are passed, the following defaults
@@ -38,7 +38,7 @@
 ;;;; Build target `autoloads':
 
 (when (member "autoloads" build-targets)
-  (loaddefs-generate "nael" "nael/nael-autoloads.el"))
+  (loaddefs-generate "elph" "elph/elph-autoloads.el"))
 
 ;;;; Build target `info':
 
@@ -103,15 +103,15 @@ to where `$CURSOR' was, once the characters have been inserted."
      (if (length= single 1) single (vector single)))
     (`(,left ,right)
      (vector (propertize (concat left right)
-                         'advice 'nael-input-skeleton-advice
-                         'nael-input-backward (length right))))
+                         'advice 'elph-input-skeleton-advice
+                         'elph-input-backward (length right))))
     (_ (error "Several `$CURSOR' in %S" expansion))))
 
 (when (member "input-method" build-targets)
-  (with-temp-file "nael/nael-input-rules.el"
+  (with-temp-file "elph/elph-input-rules.el"
     (insert
      (format
-      ";;; nael-input-rules.el --- Rules of the input method Nael  -*- lexical-binding: t; -*-
+      ";;; elph-input-rules.el --- Rules of the input method ELPH  -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-only
 
@@ -125,20 +125,20 @@ to where `$CURSOR' was, once the characters have been inserted."
 ;; this file directly; edit `build.el' instead!
 
 ;; This file defines the translation rules of the Quail package
-;; \"Nael\", which `nael-input' defines and then loads this file into.
+;; \"ELPH\", which `elph-input' defines and then loads this file into.
 
 ;;; Code:
 
 (require 'quail)
 
-(quail-select-package \"Nael\")
+(quail-select-package \"ELPH\")
 
 (quail-define-rules
  %s)
 
-(provide 'nael-input-rules)
+(provide 'elph-input-rules)
 
-;;; nael-input-rules.el ends here
+;;; elph-input-rules.el ends here
 
 ;; %s:
 ;; buffer-read-only: t

@@ -1,0 +1,645 @@
+\input texinfo    @c -*- texinfo -*-
+@c %**start of header
+@setfilename elph/elph.info
+@settitle ELPH: An Emacs major mode for Lean
+@documentencoding UTF-8
+@documentlanguage en
+@c %**end of header
+
+@dircategory Emacs misc features
+@direntry
+* ELPH: (elph).         Major mode for Lean.
+@end direntry
+
+@finalout
+@titlepage
+@title ELPH: An Emacs major mode for Lean
+@author Tristan Ravitch
+@end titlepage
+
+@contents
+
+@ifnottex
+@node Top
+@top ELPH: An Emacs major mode for Lean
+
+WARNING: This repository is a fork of Mekeor Melire's @uref{https://codeberg.org/mekeor/nael, Nael} that contains a substantial amount of uncritically AI-generated code.  ELPH started as an experiment in using tree-sitter for syntax highlighting and indentation in Nael@comma{} but has drifted enough from the vision of Nael to merit a fork.  Consider this fork to be low-quality and poorly-maintained.
+
+Like ELPH@comma{} the Emacs Lean Prover for Hypotheses (ELPH) is a major mode for editing @uref{https://lean-lang.org, Lean} programs.  It integrates as much as possible with the Emacs core@comma{} while supporting extensions that provide a good user experience.  Major features include:
+
+@itemize
+@item
+Eglot integration for proof actions and maintaining a language server connection
+@item
+Syntax highlighting@comma{} indentation@comma{} and theorem folding based on a combination of a @uref{https://github.com/travitch/tree-sitter-lean, tree-sitter grammar for Lean} and semantic tokens from the language server
+@item
+An input method for Lean's symbols using the built-in Quail system
+@item
+An infoviewer to show goals and detailed type information@comma{} with structured goals and interactive navigation
+@item
+Visualization of elaboration progress (using the Lean LSP RPC extensions)
+@item
+A Loogle search interface that can use local or remote servers@comma{} with infoviewer integration
+@end itemize
+
+@end ifnottex
+
+@menu
+* Get Started::
+* Usage::
+* Configuration::
+* Installation::
+* Changelog::
+* License and Maintenance::
+
+@detailmenu
+--- The Detailed Node Listing ---
+
+Configuration
+
+* Grammar::
+* Highlighting::
+* Semantic highlighting::
+* Indentation::
+* Info view::
+* Elaboration progress::
+* Restarting files::
+* Input method::
+
+Installation
+
+* Installation from Melpa::
+* Installation from Sources::
+
+Installation from Sources
+
+* Manual Installation::
+* Installation via @code{package-vc}::
+
+Changelog
+
+* Unreleased::
+* Version 0.9.0 from 2026-10-07: Version 090 from 2026-10-07. 
+* Version 0.8.2 from 2026-02-22: Version 082 from 2026-02-22. 
+* Version 0.8.0 from 2026-12-16: Version 080 from 2026-12-16. 
+* Version 0.7.0 from 2025-12-15: Version 070 from 2025-12-15. 
+* Version 0.6.2 from 2025-11-30: Version 062 from 2025-11-30. 
+* Version 0.6.0 from 2025-11-30: Version 060 from 2025-11-30. 
+
+@end detailmenu
+@end menu
+
+@node Get Started
+@chapter Get Started
+
+To install ELPH the easy way@comma{} first set up @uref{https://melpa.org/#/getting-started, Melpa} as package-archive@comma{} then type @samp{M-x package-install RET elph RET}.  For more detailed instructions@comma{} consult the @emph{Installation} chapter below.
+
+When you open a Lean file for the first time@comma{} ELPH offers to install the Lean tree-sitter grammar@comma{} which takes a few seconds.  Answer with @samp{y}.  See the @emph{Grammar} section below if you prefer to install it yourself@comma{} or if the question does not appear.
+
+@node Usage
+@chapter Usage
+
+Language Server Protocol (LSP):
+
+@itemize
+@item
+@samp{C-c C-e} (@code{eglot}) starts Eglot@comma{} the LSP client.
+@item
+@samp{C-h .} (@code{eldoc-doc-buffer}) displays the ElDoc documentation buffer: hover documentation (unless the info view shows it) and signatures at point@comma{} and also the tactic state and expected type if the info view is disabled (see below).
+@end itemize
+
+Info view (tactic state@comma{} expected type@comma{} messages and hover):
+
+@itemize
+@item
+The info view turns on by itself once Eglot manages the buffer.  The window @samp{*elph-info*} follows point: it shows the tactic state where there is one and the expected type where there is none.
+@item
+@samp{C-c C-v} (@code{elph-infoview-display}) displays the info view@comma{} turning it on in the current buffer if necessary.
+@item
+@samp{C-c C-p} (@code{elph-infoview-pin}) pins the info view at its current location@comma{} so that you can move elsewhere — to read a lemma@comma{} say — while the goal stays in view.  A pinned view still updates when you edit the buffer.  Press @samp{C-c C-p} again for a new view that follows point.
+@item
+@samp{C-c M-p} (@code{elph-infoview-pin-copy}) opens an additional pinned view at point@comma{} while the existing one keeps following.
+@item
+Inside an info view@comma{} @samp{p} pins or unpins@comma{} @samp{P} opens a pinned copy@comma{} @samp{u} makes a pinned view follow point again@comma{} @samp{RET} jumps to the view's location@comma{} @samp{g} re-queries the language server and @samp{q} closes the window.
+@item
+On an expression of a goal@comma{} an expected type or a message@comma{} @samp{i} (@code{elph-infoview-lean-describe-subexpr}) describes the highlighted subexpression — the term with its implicit arguments@comma{} its type and the docstring of its head constant — in the echo area@comma{} or in the buffer @samp{*elph-subexpr*} if it does not fit@comma{} as hovering over a subterm does in VS Code.  @samp{M-.} (@code{elph-infoview-lean-goto-subexpr}) visits its definition@comma{} @samp{C-u M-.} that of its type; @samp{M-@comma{}} (@code{xref-go-back}) returns to the view's location.
+@item
+The @emph{Hovered term} section@comma{} right after the tactic state@comma{} describes the same way the term the mouse hovers over in the tactic state@comma{} or the term at point after a command in the view (in any section); it keeps showing the last one while point or the mouse is elsewhere@comma{} so that you can read it@comma{} and disappears when the view moves to another location.
+@item
+Content that no longer describes the location — while Lean is still answering@comma{} or where there is no tactic state — stays in place@comma{} dimmed@comma{} instead of disappearing.
+@item
+The @emph{Messages} section@comma{} after the goals@comma{} shows Lean's diagnostics on the line of point — errors@comma{} warnings and information such as the output of @samp{#check} or @samp{#eval} — each headed by its position and severity@comma{} with expressions and goals rendered like the goals above.  A diagnostic spanning several lines@comma{} such as the @samp{unsolved goals} of a whole proof@comma{} shows on each of them.  The section updates as Lean elaborates or after edits@comma{} even while point rests@comma{} and disappears on lines without messages.
+@item
+The @emph{Hover} section@comma{} last@comma{} shows the hover information at point in full — the signature and the whole docstring@comma{} which the echo area cuts to one line — its markdown rendered by @code{markdown-ts-view-mode} if available@comma{} else by @code{gfm-view-mode} of the markdown-mode package@comma{} else as plain text@comma{} with Lean code blocks highlighted by @code{elph-mode}.  While the following view is visible@comma{} ElDoc does not show hover in the echo area; while it is hidden@comma{} ElDoc shows hover as before.  Pinned views show the hover at their own location and do not keep it out of the echo area.  The section ends with @samp{Defined at FILE:LINE}@comma{} where the name at point is defined (@samp{textDocument/definition})@comma{} also for declarations of the current file and local variables@comma{} which Lean's hover does not locate; @samp{RET} or a click there visits it.
+@item
+Goals are Lean's @emph{interactive goals}@comma{} as in VS Code: each goal shows its case label@comma{} its hypotheses (several with the same type on one line@comma{} a @code{let} with its value after @code{:=}) and its target after @samp{⊢} (@samp{|} in @code{conv} mode)@comma{} in Lean's own line breaks and indentation.  Goal diffs are highlighted: in green what the last tactic changed or added@comma{} in red what the next one will change or remove.  Moving point over a goal highlights the subexpression at point.
+@end itemize
+
+Elaboration progress:
+
+@itemize
+@item
+While the Lean server elaborates the buffer@comma{} the mode line shows how much of it is done@comma{} e.g. @samp{Lean:42%}@comma{} the lines not yet elaborated are shaded@comma{} and on graphical frames a bar in the left fringe marks them.  Everything disappears once the whole buffer has been elaborated.  If elaboration stops due to a fatal error — an import that cannot be found@comma{} say@comma{} or a crashed worker — the mode line shows @samp{Lean:fatal error} and the affected lines are shaded in red instead.
+@end itemize
+
+Changed imports:
+
+@itemize
+@item
+When a file that the buffer imports changes — you save it@comma{} or another program writes it — Lean does not elaborate the buffer again by itself: it reports that the imports are out of date@comma{} and ELPH then restarts Lean's processing of the file@comma{} which rebuilds the changed imports (once) and elaborates the buffer's current text anew.  The buffer's text is left as it is.
+@item
+Only the buffer you are looking at is restarted right away: the one in the selected window of the frame that has the input focus.  Other buffers are marked @samp{Lean:stale} in the mode line@comma{} and restarted once you have been looking at them for half a second@comma{} so that saving a file does not have Lean rebuild and re-elaborate every open file that depends on it at once.
+@item
+@samp{C-c C-r} (@code{elph-restart-file}) restarts Lean's processing of the current buffer's file at any time@comma{} as the "Restart File" command of Lean's VS Code extension does.
+@item
+If the imports are still reported out of date right after an automatic restart — they cannot be built@comma{} say — ELPH does not try again by itself: the mark stays@comma{} a message says so@comma{} and @samp{C-c C-r} restarts the file once you have fixed the problem.
+@end itemize
+
+Unicode input:
+
+@itemize
+@item
+Type a backslash and an abbreviation to insert a symbol: @samp{\alpha} or @samp{\a} inserts @samp{α}@comma{} @samp{\to} inserts @samp{→}.  An abbreviation is translated once the next character cannot continue it@comma{} and some@comma{} like @samp{\<>} for @samp{⟨⟩}@comma{} leave point between two sides.  @samp{\\} inserts a backslash.
+@item
+@samp{C-c C-a} or @samp{C-\} (@code{toggle-input-method}) turns the input method off and on.
+@item
+@samp{C-c C-k} (@code{elph-input-help}) echoes the abbreviations that insert the character at point@comma{} or@comma{} if active@comma{} the selected region.
+@item
+@samp{C-h C-\} (@code{describe-input-method}) lists every abbreviation@comma{} and @samp{C-u C-x =} (@code{describe-char}) also tells how to type the character at point.  While typing an abbreviation@comma{} @samp{TAB} lists its completions.
+@end itemize
+
+Build:
+
+@itemize
+@item
+@samp{C-c C-c} (@code{project-compile}) prompts for a command to build the current project.  It will suggest @samp{lake build} because ELPH configures the @code{compile-command} variable.
+@end itemize
+
+Navigation:
+
+@itemize
+@item
+@samp{C-M-a} (@code{beginning-of-defun}) and @samp{C-M-e} (@code{end-of-defun}) move to the beginning or end of the surrounding declaration.
+@item
+@samp{C-M-f} (@code{forward-sexp})@comma{} @samp{C-M-d} (@code{down-list}) and @samp{C-M-u} (@code{backward-up-list}) move across bracketed terms@comma{} Lean's Unicode brackets like @samp{⟨…⟩}@comma{} @samp{⦃…⦄} and @samp{⌈…⌉} included.
+@item
+@samp{M-a} (@code{backward-sentence}) and @samp{M-e} (@code{forward-sentence}) move to the beginning or end of the current sentence.
+@item
+@samp{M-g i} (@code{imenu}) jumps to an interactively chosen definition in current buffer.
+@item
+@samp{M-x outline-minor-mode} folds and unfolds declarations@comma{} namespaces and sections.
+@item
+@samp{M-x hs-minor-mode} folds and unfolds the proofs of theorems@comma{} keeping their statements visible: @samp{C-c @@ C-c} (@code{hs-toggle-hiding}) toggles the proof at point@comma{} @samp{C-c @@ C-t} (@code{hs-hide-all}) hides all of them.  Once the Lean server has elaborated the whole file@comma{} its document symbols tell where each declaration begins and ends@comma{} so that a declaration that tree-sitter misparses does not keep the others from folding; until then@comma{} and without a server@comma{} the declarations are those that tree-sitter parses.  Set @code{elph-fold-node-types} and @code{elph-fold-keywords} to fold other declarations@comma{} such as definitions@comma{} too@comma{} or @code{elph-fold-hideshow} to @samp{nil} to fold bracketed terms instead.
+@end itemize
+
+Indentation:
+
+@itemize
+@item
+@samp{TAB} (@code{indent-for-tab-command}) indents the current line@comma{} @samp{C-M-\} (@code{indent-region}) the active region.
+@item
+Pressing @samp{TAB} again right away moves the line on to the next plausible column@comma{} from the deepest to column 0@comma{} and around again.  After the last line of a nested block@comma{} it is up to you which enclosing block the next line belongs to@comma{} and no parser can tell before you have written it.
+@item
+ELPH indents from the parse tree@comma{} not from a set of regular expressions.  Each top-level command is parsed on its own for this@comma{} so that a construct the grammar misparses does not disturb the commands after it.  Where the grammar cannot make sense of a construct — Lean's @code{for} and @code{while} loops@comma{} for example@comma{} are not modeled by it — the affected lines are left exactly as you wrote them@comma{} since Lean's indentation is significant and a wrong guess would change what your code means.
+@item
+For the same reason@comma{} where the Lean server has processed a command without error@comma{} @samp{C-M-\} and electric indentation leave its lines alone until you change them: Lean accepted their columns.  An explicit @samp{TAB} on a line still indents it.
+@end itemize
+
+Comments:
+
+@itemize
+@item
+@samp{M-;} (@code{comment-dwim}) toggles the active region as comment or@comma{} if no region is active@comma{} creates a comment at end of line.
+@item
+@samp{M-q} (@code{prog-fill-reindent-defun}) fills the string- or comment-paragraph at point@comma{} or reindents the point-surrounding declaration.
+@end itemize
+
+@node Configuration
+@chapter Configuration
+
+To view the complete list of ELPH's user option variables from within Emacs@comma{} customize the group @code{elph} (and its child-groups) with @samp{M-x customize-group RET elph RET}.  This chapter highlights and elaborates on some of them.
+
+As an exception@comma{} Emacs customization groups cannot include keymaps.  You can bind custom keys in @code{elph-mode-map} like this:
+
+@lisp
+(keymap-set elph-mode-map "C-c ." #'highlight-symbol-at-point)
+@end lisp
+
+To automatically enable features (e.g. Eglot) when ELPH is started@comma{} customize @code{elph-mode-hook} as follows:
+
+@lisp
+(add-hook 'elph-mode-hook #'eglot-ensure)
+@end lisp
+
+@menu
+* Grammar::
+* Highlighting::
+* Semantic highlighting::
+* Indentation::
+* Info view::
+* Elaboration progress::
+* Restarting files::
+* Input method::
+@end menu
+
+@node Grammar
+@section Grammar
+
+ELPH needs the Lean tree-sitter grammar @uref{https://github.com/Julian/tree-sitter-lean, tree-sitter-lean}.  The recipe to build it from source is the @code{elph-grammar-recipe} option@comma{} which ELPH appends to @code{treesit-language-source-alist}; an entry for @code{lean} that you have added there yourself takes precedence.  The recipe pins a revision on purpose@comma{} because tree-sitter grammars rename and restructure nodes between releases@comma{} which would silently leave highlighting and indentation doing nothing.
+
+ELPH offers to install the grammar when you first visit a Lean file.  You can also install it yourself at any time with @samp{M-x treesit-install-language-grammar RET lean RET}@comma{} and check an existing installation by evaluating @samp{(treesit-ready-p 'lean)}.  Either way@comma{} Git and a C compiler need to be available@comma{} and the resulting shared library lands in @samp{~/.emacs.d/tree-sitter/}.  The rest of ELPH — Unicode input@comma{} LSP@comma{} compilation — works without the grammar@comma{} so a Lean buffer stays usable if the installation fails.
+
+@node Highlighting
+@section Highlighting
+
+How much of the syntax is highlighted is governed by the Emacs-wide @code{treesit-font-lock-level} option@comma{} which defaults to 3.  Level 1 highlights comments and the names that declarations introduce@comma{} level 2 adds keywords@comma{} commands like @samp{#eval} and strings@comma{} level 3 adds types@comma{} built-ins@comma{} constants@comma{} numbers@comma{} escape sequences and string interpolation@comma{} and level 4 adds operators@comma{} brackets@comma{} delimiters@comma{} function calls@comma{} field accesses and variable references.  Changing the option takes effect in existing buffers:
+
+@lisp
+(setopt treesit-font-lock-level 4)
+@end lisp
+
+To highlight only some of what a level offers@comma{} remove features from @code{elph-font-lock-feature-list} before ELPH is loaded@comma{} or call @code{treesit-font-lock-recompute-features} in a buffer-local hook.
+
+@node Semantic highlighting
+@section Semantic highlighting
+
+When Eglot is attached@comma{} the Lean language server supplies semantic highlighting of its own: it tells keywords and local variables apart for sure where it has elaborated the code@comma{} even in notations@comma{} macros and commands that the tree-sitter grammar does not know.  ELPH hands highlighting over from tree-sitter to the server there (@code{elph-semantic-mode})@comma{} rather than adding the server's faces on top of tree-sitter's@comma{} which would let tree-sitter's mistakes show through:
+
+@itemize
+@item
+ELPH requests the server's semantic tokens itself@comma{} after you pause typing and as the server makes progress@comma{} and turns the client's own semantic highlighting (@code{eglot-semantic-tokens-mode}) off in ELPH buffers meanwhile.
+@item
+The tokens count for the text that the server had elaborated when they were requested.  An edit hands the top-level command it touches@comma{} and everything after it@comma{} back to tree-sitter until the server has caught up.
+@item
+In that text@comma{} tree-sitter's features for what the server classifies itself — @code{keyword}@comma{} @code{preprocessor}@comma{} @code{variable} and @code{property}@comma{} see @code{elph-semantic-superseded-features} — are left out@comma{} and the server's faces are added to the rest.  Within the parse errors of tree-sitter@comma{} where it evidently misunderstood code that Lean elaborated@comma{} only its lexical features are kept: comments@comma{} strings@comma{} numbers and punctuation (@code{elph-semantic-lexical-features}).
+@item
+The server classifies only keywords that begin like an identifier (@samp{fun}@comma{} @samp{theorem}@comma{} @samp{#check})@comma{} local variables@comma{} projections@comma{} recursive functions where they are bound@comma{} @samp{sorry}-like tactics and the markup of Verso doc comments.  Everything else — declared names@comma{} types@comma{} constants@comma{} numbers@comma{} strings@comma{} comments@comma{} operators@comma{} symbolic keywords such as @samp{∀} and @samp{λ}@comma{} attributes and named arguments — stays with tree-sitter.
+@end itemize
+
+The options:
+
+@itemize
+@item
+@code{elph-semantic-highlighting}@comma{} @samp{t} by default.  Set it to @samp{nil} to have tree-sitter highlight everything@comma{} with the client's semantic highlighting on top@comma{} as in previous versions.
+@item
+@code{elph-semantic-treesit-policy} decides which tree-sitter features stay where the server has elaborated the code: @samp{complement} (the default) keeps all but the superseded ones@comma{} @samp{lexical} keeps only the lexical ones@comma{} and a list of features keeps those.
+@item
+@code{elph-semantic-faces} maps the server's token types to faces@comma{} @code{elph-semantic-modifier-faces} its modifiers.  @samp{sorry}@comma{} @samp{admit} and @samp{stop} get the face @code{elph-semantic-sorry}.
+@item
+@code{elph-semantic-yield-faces}: where tree-sitter marks a name as being declared or bound (@code{font-lock-variable-name-face} and the like)@comma{} that face wins over the face that the server's token of a variable would give it.
+@item
+@code{elph-semantic-delay}@comma{} 0.3 seconds by default@comma{} is how long ELPH waits before requesting tokens@comma{} so that requests are coalesced.
+@end itemize
+
+For example@comma{} to let the server alone decide about everything but comments@comma{} strings@comma{} numbers and punctuation:
+
+@lisp
+(setopt elph-semantic-treesit-policy 'lexical)
+@end lisp
+
+@node Indentation
+@section Indentation
+
+@code{elph-indent-offset}@comma{} 2 by default@comma{} is the width of one indentation step.
+
+@code{elph-indent-signature-offset}@comma{} 4 by default@comma{} is the width used for the continuation of a wrapped declaration signature.  Lean's style guide indents such a continuation twice as far as the declaration's body@comma{} so that the two can be told apart:
+
+@example
+theorem foo (n : Nat) :
+    0 < n + 1 := by
+  omega
+@end example
+
+Set it to the value of @code{elph-indent-offset} to indent both alike@comma{} as some projects prefer.
+
+@code{elph-indent-cycle}@comma{} @samp{t} by default@comma{} makes a repeated @samp{TAB} cycle through the columns of the enclosing blocks.  The commands that cycle when repeated are those of @code{elph-indent-cycle-commands}.
+
+@code{elph-indent-keep-checked}@comma{} @samp{t} by default@comma{} makes indentation leave alone the lines of commands that the Lean server has processed without error@comma{} as long as they have not changed since.  Set it to @samp{nil} to have @samp{C-M-\} reindent such lines too.
+
+These options are marked safe for file- and directory-local variables@comma{} so a project can carry its own convention in its @samp{.dir-locals.el}.
+
+@node Info view
+@section Info view
+
+@code{elph-prepare-infoview}@comma{} @samp{t} by default@comma{} turns @code{elph-infoview-mode} on whenever Eglot starts managing a ELPH buffer@comma{} and off when it stops.  While the mode is on@comma{} ElDoc no longer shows the tactic state and expected type; it keeps showing everything else.  Set the option to @samp{nil} to have ElDoc show goals as in previous versions; @samp{C-c C-v} then still turns on the info view for one buffer.
+
+@code{elph-infoview-display-buffer-action} decides where the following view appears: by default in a side window on the right whose width is fixed@comma{} so that the window does not change size as goals grow and shrink.  @code{elph-infoview-pinned-display-buffer-action} does the same for pinned views@comma{} each of which gets a window of its own.  For example@comma{} to show the following view below the code instead:
+
+@lisp
+(setopt elph-infoview-display-buffer-action
+        '((display-buffer-reuse-window display-buffer-in-side-window)
+          (side . bottom) (slot . 0) (window-height . 0.3)))
+@end lisp
+
+A window above or below others is resized per @code{elph-infoview-window-resize}: by default it grows to fit@comma{} up to @code{elph-infoview-window-max-height}@comma{} but never shrinks while you move.
+
+@code{elph-infoview-lean-term-goal} chooses when the expected type is shown: only where there is no tactic state (the default; elsewhere it mostly repeats the tactic state's target)@comma{} or @samp{always}.
+
+The faces of goals are in the customization group @code{elph-infoview-lean}: @code{elph-infoview-lean-case}@comma{} @code{elph-infoview-lean-goal-prefix}@comma{} @code{elph-infoview-lean-hyp-name}@comma{} @code{elph-infoview-lean-instance-name} (type-class instances)@comma{} @code{elph-infoview-lean-type-name} (hypotheses that are types)@comma{} @code{elph-infoview-lean-inserted} and @code{elph-infoview-lean-removed} (goals and hypotheses that a tactic adds or removes)@comma{} one face per kind of subexpression diff (@code{elph-infoview-lean-was-changed}@comma{} @code{elph-infoview-lean-will-change} and so on)@comma{} and @code{elph-infoview-lean-subexpr-highlight} for the subexpression at point@comma{} which @code{elph-infoview-lean-highlight-subexpr} turns off.  The width at which Lean breaks lines is the server's option @samp{format.width}.
+
+@code{elph-infoview-lean-hover}@comma{} @samp{t} by default@comma{} shows the Hover section; set it to @samp{nil} to have no Hover section and hover always in the echo area.  @code{elph-infoview-lean-hover-definition}@comma{} @samp{t} by default@comma{} adds where the name at point is defined to the section; set it to @samp{nil} to save the request.  @code{elph-infoview-lean-select-subexpr-by} chooses what selects the term of the Hovered term section: @samp{(point mouse)} by default; remove @samp{lean-subexpr} from @code{elph-infoview-sources-alist} to do without the section.  @code{elph-infoview-lean-hover-markdown-mode} chooses the mode that renders the section's markdown: @samp{auto} (the default) prefers @code{markdown-ts-view-mode}@comma{} which is built into Emacs 31 but needs the @samp{markdown} and @samp{markdown-inline} tree-sitter grammars@comma{} then @code{gfm-view-mode}; @samp{nil} means plain text.  ELPH keeps hover out of the echo area by putting a wrapper in place of Eglot's ElDoc hover function (@code{eglot-hover-eldoc-function}) in @code{eldoc-documentation-functions}@comma{} in ELPH buffers where @code{elph-infoview-mode} is on.
+
+@code{elph-infoview-dim-delay}@comma{} 0.3 seconds by default@comma{} is how long a section may wait for the language server before it is dimmed as outdated.
+
+@code{elph-rpc-has-widgets}@comma{} @samp{t} by default@comma{} makes ELPH's LSP clients send Lean the initialization option @samp{hasWidgets}@comma{} without which the messages of the Messages section are plain text@comma{} without expandable traces.  The option has a cost: Lean then replaces each trace in the diagnostics that Flymake shows by the placeholder @samp{(trace)}@comma{} which ELPH rewrites to a note pointing to the info view.  Set it to @samp{nil}@comma{} and restart the server@comma{} to have Flymake show traces in full instead.  The faces of messages are @code{elph-infoview-lean-error}@comma{} @code{elph-infoview-lean-warning}@comma{} @code{elph-infoview-lean-information}@comma{} @code{elph-infoview-lean-hint}@comma{} @code{elph-infoview-lean-message-position}@comma{} @code{elph-infoview-lean-trace-class} and @code{elph-infoview-lean-trace-indicator}; @code{elph-infoview-lean-trace-indicators} sets the fold indicators.
+
+The info view is not specific to Lean: each section comes from a @emph{source} registered with @code{elph-infoview-define-source}@comma{} and @code{elph-infoview-sources-alist} maps major modes to the sources they show.
+
+@node Elaboration progress
+@section Elaboration progress
+
+ELPH displays the @samp{$/lean/fileProgress} notifications of the Lean server.  Each of the three displays can be turned off: @code{elph-progress-show-mode-line}@comma{} @code{elph-progress-show-shading} and @code{elph-progress-show-fringe}@comma{} all @samp{t} by default.  The fringe bar is only shown on graphical frames.
+
+The percentage in the mode line is the share of the buffer@comma{} by characters@comma{} before the first line that is still being elaborated; it stays below 100% until the server reports that it is done.  The indicator is the variable @code{elph-progress-mode-line-string}@comma{} which ELPH adds to @code{mode-line-misc-info}; if your mode line does not show that@comma{} add the variable to your mode line yourself.
+
+The shading uses the faces @code{elph-progress-processing} and @code{elph-progress-fatal-error}@comma{} which only set a background@comma{} so that the highlighting stays readable; the fringe bar uses @code{elph-progress-fringe} and @code{elph-progress-fringe-fatal-error}@comma{} the mode line @code{elph-progress-mode-line} and @code{elph-progress-mode-line-fatal-error}.  For example:
+
+@lisp
+(set-face-background 'elph-progress-processing "#eef3fa")
+@end lisp
+
+The Lean server reports progress many times per second; @code{elph-progress-delay}@comma{} 0.1 seconds by default@comma{} is how long ELPH waits before displaying the latest report@comma{} so that a burst of reports is displayed only once.
+
+@node Restarting files
+@section Restarting files
+
+When a file that a buffer imports changes@comma{} the Lean server publishes the information diagnostic @emph{Imports are out of date and should be rebuilt} at the top of the buffer; Lean's watchdog sends it to the open files that import a file that was saved (@samp{textDocument/didSave}) or changed on disk (@samp{workspace/didChangeWatchedFiles}; Eglot reports changes on disk only for files that it does not manage).  ELPH recognizes it@comma{} and the header error @emph{Imports are out of date and must be rebuilt}@comma{} by @code{elph-stale-imports-regexp}.  It restarts a file by closing and opening it again in the server@comma{} with the parameter @samp{dependencyBuildMode} set to @samp{once}.
+
+@code{elph-auto-restart}@comma{} @samp{focused} by default@comma{} restarts the buffer in the selected window of a focused frame (on a terminal@comma{} the selected window counts as focused) as soon as its imports are out of date@comma{} and any other buffer once it is focused.  Set it to @samp{nil} to have buffers only marked @samp{Lean:stale}@comma{} and restart them with @samp{C-c C-r} yourself.
+
+@code{elph-auto-restart-min-interval}@comma{} 5 seconds by default@comma{} is the least time between two automatic restarts of a buffer: further changes of its imports in the meantime are covered by one more restart once the time has passed.  If the imports are reported out of date by the new worker before it has processed the buffer@comma{} the automatic restart did not help@comma{} and ELPH does not restart the buffer by itself again until you do with @samp{C-c C-r}.
+
+The mode-line indicator is the variable @code{elph-restart-mode-line-string}@comma{} which ELPH adds to @code{mode-line-misc-info} next to the progress indicator@comma{} with the face @code{elph-restart-mode-line}.
+
+@node Input method
+@section Input method
+
+ELPH's input method is called @samp{ELPH} and built on Emacs' Quail.  @code{elph-mode} makes it the buffer's default input method and activates it.  Set @code{elph-input-method-activate} to @samp{nil} to start with it off and turn it on with @samp{C-\} when needed@comma{} or set @code{elph-input-method} to another input method@comma{} or to @samp{nil} to leave input methods alone.  Elsewhere@comma{} e.g. in a comment buffer or the minibuffer@comma{} type @samp{C-u C-\ ELPH RET}.
+
+If the optional dependency @uref{https://github.com/minad/cape, Cape} is installed@comma{} ELPH also completes the abbreviations at point: @code{elph-mode} adds @code{cape-elph}@comma{} which Cape derives from the input method as it derives @code{cape-tex} from @samp{TeX}@comma{} to @code{completion-at-point-functions}@comma{} ahead of Eglot's.  Typing @samp{\al} and @samp{M-TAB} (@code{completion-at-point})@comma{} or letting a completion UI like @uref{https://github.com/minad/corfu, Corfu} pop up@comma{} offers @samp{\alpha} and the other abbreviations that start with @samp{\al}@comma{} annotated with their symbols; choosing one inserts its symbol@comma{} with point between the sides of a pair like @samp{⟨⟩}.  @code{cape-elph} is also a command@comma{} to bind to a key.  This is most useful with the input method turned off@comma{} since the input method translates abbreviations while they are typed.  Set @code{elph-input-capf} to @samp{nil} to do without.
+
+The abbreviations come from the official Lean plugin for VS Code@comma{} which is a Git submodule of ELPH's repository; @samp{emacs -x build.el input-method} generates @samp{elph/elph-input-rules.el} from it.
+
+@node Installation
+@chapter Installation
+
+ELPH requires Emacs version 31.1 or newer@comma{} built with tree-sitter support@comma{} which is the default since Emacs 29.  Evaluate @samp{(treesit-available-p)} to make sure.  ELPH also needs the Lean tree-sitter grammar; see the @emph{Grammar} section of the @emph{Configuration} chapter above.
+
+ELPH's LSP-based features (via Eglot) require Lean version 4 to be @uref{https://lean-lang.org/install/manual/, installed}.
+
+Optionally@comma{} if @uref{https://github.com/minad/cape, Cape} is installed@comma{} ELPH uses it to complete the abbreviations of its input method at point; see the @emph{Input method} section of the @emph{Configuration} chapter.  ELPH does not depend on Cape otherwise@comma{} and works the same without it.
+
+@menu
+* Installation from Melpa::
+* Installation from Sources::
+@end menu
+
+@node Installation from Melpa
+@section Installation from Melpa
+
+The @code{elph} package is available on @uref{https://melpa.org/#/elph, Melpa} (and @uref{https://stable.melpa.org/#/elph, Melpa-Stable}).  To install@comma{} first add the package-archive by adding this code to your Emacs initialization file and evaluating it interactively.
+
+@lisp
+(require 'package)
+(add-to-list 'package-archives '("melpa" . "https://melpa.org/packages/") t)
+(package-initialize)
+@end lisp
+
+Then type @samp{M-x package-refresh-contents RET}.  Finally@comma{} choose one of the following approaches:  ⦿ To install interactively@comma{} type @samp{M-x package-install RET elph RET}.  ⦿ To install via package selection@comma{} add @samp{(setopt package-selected-packages '(elph))} to your init file@comma{} evaluate it@comma{} and type @samp{M-x package-install-selected-packages RET}.  ⦿ To install via Use-Package@comma{} add @samp{(use-package elph :ensure t)} to your init file and evaluate it.
+
+@node Installation from Sources
+@section Installation from Sources
+
+@menu
+* Manual Installation::
+* Installation via @code{package-vc}::
+@end menu
+
+@node Manual Installation
+@subsection Manual Installation
+
+First clone the Git repository@comma{} then@comma{} in your Emacs initialization file@comma{} add ELPH to @code{load-path} and load it.  For lazy loading the autoloads-file needs to be build beforehand.
+
+@lisp
+;; git clone https://codeberg.org/mekeor/nael.git ~/path/to/elph
+
+(add-to-list 'load-path "~/path/to/elph/elph")
+
+;; Option 1@comma{} eager loading:
+(require 'elph)
+
+;; Option 2@comma{} lazy loading:
+;; cd ~/path/to/elph && make autoloads
+;; (require 'elph-autoloads)
+
+;; Optionally@comma{} make readme available as info manual:
+(require 'info)
+(info-initialize)
+(add-to-list 'Info-directory-list "~/path/to/elph/elph")
+@end lisp
+
+@node Installation via @code{package-vc}
+@subsection Installation via @code{package-vc}
+
+Since version 29 from 2023@comma{} Emacs ships with @code{package-vc} which enables the built-in package manager @code{package} to install from version-controlled source repositories.  Keep in mind to regularly upgrade such packages with the command @code{package-vc-upgrade} or @code{package-vc-upgrade-all}.  (And please ignore the warnings that arise when @code{package-vc} attempts to byte-compile all Elisp source files in the repository instead of just the package-specific ones.)
+
+@enumerate
+@item
+@anchor{Installation via @code{package-vc-selected-packages}}Installation via @code{package-vc-selected-packages}
+
+
+In your Emacs session@comma{} select packages per @code{package-vc-selected-packages} variable and install them with @samp{M-x package-vc-install-selected-packages RET}.  Persist the package selection in your Emacs initialization file too.  @code{package-vc} will generate the autoloads-file automatically.  To lazy-load ELPH@comma{} load the autoloads-file.
+
+@lisp
+(require 'package-vc)
+
+(setopt package-vc-selected-packages
+        '((elph
+           :doc "README.org"
+           :lisp-dir "elph"
+           :url "https://codeberg.org/mekeor/nael.git")))
+
+(package-initialize)
+
+;; Option 1@comma{} lazy loading:
+(require 'elph-autoloads)
+
+;; Option 2@comma{} eager loading:
+;; (require 'elph)
+@end lisp
+
+@item
+@anchor{Installation via @code{use-package} @samp{vc}}Installation via @code{use-package} @samp{:vc}
+
+
+Since version 30 from 2025@comma{} Emacs' popular @code{use-package} macro supports a @samp{:vc} keyword as interface to @code{package-vc}.  (Because each package has autoload-cookies on relevant expressions@comma{} and because @code{use-package} will load the autoloads-file that is generated at installation@comma{} you don't need to specify load-triggers like @samp{:mode}.  I.e. lazy-loading should work out of the box.)
+
+@lisp
+(use-package elph
+  :vc ( :doc "README.org"
+        :lisp-dir "elph"
+        :url "https://codeberg.org/mekeor/nael.git"))
+@end lisp
+@end enumerate
+
+@node Changelog
+@chapter Changelog
+
+@menu
+* Unreleased::
+* Version 0.9.0 from 2026-10-07: Version 090 from 2026-10-07. 
+* Version 0.8.2 from 2026-02-22: Version 082 from 2026-02-22. 
+* Version 0.8.0 from 2026-12-16: Version 080 from 2026-12-16. 
+* Version 0.7.0 from 2025-12-15: Version 070 from 2025-12-15. 
+* Version 0.6.2 from 2025-11-30: Version 062 from 2025-11-30. 
+* Version 0.6.0 from 2025-11-30: Version 060 from 2025-11-30. 
+@end menu
+
+@node Unreleased
+@section Unreleased
+
+@itemize
+@item
+Renamed: Nael is now ELPH@comma{} a fork of @uref{https://codeberg.org/mekeor/nael, Nael}.  The package@comma{} its files@comma{} commands@comma{} options@comma{} faces and the input method are renamed accordingly@comma{} from @code{nael} and @samp{Nael} to @code{elph} and @samp{ELPH}.
+@item
+ELPH now requires Emacs version 31.1 (instead of 30.1).
+@item
+Removed: The @code{nael-lsp} package@comma{} and with it support for lsp-mode.  ELPH supports Eglot as LSP client.
+@item
+New: Repeating @samp{TAB} cycles the line through the columns of the enclosing blocks; see @code{elph-indent-cycle}.
+@item
+New: Indentation leaves alone the lines of commands that the Lean server has accepted@comma{} unless you indent a line explicitly with @samp{TAB}; see @code{elph-indent-keep-checked}.
+@item
+Changed: Indentation parses each top-level command on its own@comma{} so that a misparsed command no longer disturbs the ones after it.  The later tactics of a block@comma{} and the later elements of a @samp{do} block@comma{} align with the earlier ones@comma{} and the first line of a @samp{by} or @samp{do} block indents from the line that opens the block@comma{} rather than from the declaration around it@comma{} unless that line ended before the block@comma{} as a wrapped signature ends with its @code{:=}.
+@item
+Changed: Unicode symbols are typed with the input method @samp{ELPH}@comma{} built on Quail@comma{} which replaces the Abbrev tables and Skeletons of @code{elph-abbrev} and @code{elph-skeleton}.  It is active in ELPH buffers by default; see @code{elph-input-method} and @code{elph-input-method-activate}.  Abbreviations translate as they are typed@comma{} without a space or newline after them@comma{} @samp{\\} inserts a backslash@comma{} and Emacs' help for input methods (@samp{C-h C-\}@comma{} @samp{C-u C-x =}) lists them.  @samp{C-c C-a} now toggles the input method@comma{} @samp{C-c C-k} is now @code{elph-input-help}@comma{} and @code{elph-abbrev-capf} is replaced by @code{cape-elph}@comma{} which ELPH derives with the optional dependency Cape if it is installed; see @code{elph-input-capf}.
+@item
+New: @code{hs-minor-mode} folds the proofs of theorems@comma{} with the help of the Lean server's document symbols (@samp{textDocument/documentSymbol}) once it has elaborated the file; see @code{elph-fold-hideshow}.
+@item
+New: An info view for the tactic state and the expected type at point@comma{} replacing ElDoc for this purpose; see the @emph{Info view} sections of the @emph{Usage} and @emph{Configuration} chapters.  It updates about 0.1 seconds after point comes to rest instead of ElDoc's 0.5 seconds@comma{} never displays a goal for a position point has already left@comma{} keeps its size@comma{} and can be pinned to a location with @samp{C-c C-p}.  Set @code{elph-prepare-infoview} to @samp{nil} to keep using ElDoc.
+@item
+The info view shows Lean's interactive goals (the RPC procedures @code{Lean.Widget.getInteractiveGoals} and @code{getInteractiveTermGoal}) instead of plain text: hypotheses@comma{} targets@comma{} case labels@comma{} @code{let} values and goal diffs keep their structure and the server's formatting@comma{} and each subexpression carries its information from the server for features to come@comma{} such as hovering over a subterm.  Lean's remote procedure calls are implemented in @code{elph-rpc}.
+@item
+New: A @emph{Messages} section in the info view shows the diagnostics on the line of point from Lean's interactive diagnostics (@code{Lean.Widget.getInteractiveDiagnostics})@comma{} with expressions@comma{} goals and expandable traces whose children are fetched on demand.  ELPH now sends Lean the initialization option @samp{hasWidgets}; see @code{elph-rpc-has-widgets}.
+@item
+New: A @emph{Hover} section in the info view shows the full hover information at point (@samp{textDocument/hover}); while the info view is visible@comma{} ElDoc leaves hover out of the echo area.  See @code{elph-infoview-lean-hover}.
+@item
+New: The Hover section ends with where the name at point is defined@comma{} a link to it.  In an info view@comma{} @samp{i} describes the subexpression at point of a goal@comma{} expected type or message@comma{} with its type and docstring (@code{Lean.Widget.InteractiveDiagnostics.infoToInteractive})@comma{} and @samp{M-.} visits its definition (@code{Lean.Widget.getGoToLocation}).
+@item
+New: A @emph{Hovered term} section in the info view describes the term of the tactic state that the mouse hovers over@comma{} or the term at point in the view.
+@item
+New key bindings in @code{elph-mode-map}: @samp{C-c C-p} (@code{elph-infoview-pin})@comma{} @samp{C-c M-p} (@code{elph-infoview-pin-copy}) and @samp{C-c C-v} (@code{elph-infoview-display}).
+@item
+Requests for the tactic state and the expected type that ElDoc issues are now cancelled when superseded@comma{} and their answers are dropped when point has moved on.
+@item
+New: While the Lean server elaborates a buffer@comma{} its progress is shown in the mode line@comma{} the lines not yet elaborated are shaded@comma{} and a bar marks them in the fringe; see the @emph{Elaboration progress} sections of the @emph{Usage} and @emph{Configuration} chapters.
+@item
+Fixed: After @code{eglot-shutdown}@comma{} moving point in a ELPH buffer no longer reports “No current JSON-RPC connection”.
+@item
+New: Where the Lean server has elaborated the code@comma{} its semantic highlighting replaces tree-sitter's for the categories the server classifies@comma{} instead of being added on top of it@comma{} and tree-sitter keeps only its lexical highlighting within its own parse errors; see @emph{Semantic highlighting} in the @emph{Configuration} chapter.  Set @code{elph-semantic-highlighting} to @samp{nil} for the previous behaviour.
+@item
+Changed: The font-lock features @code{binder-notation} (@samp{∀}@comma{} @samp{λ}@comma{} @samp{∑} and the like)@comma{} @code{warning} (@samp{sorry} and run-time escape hatches)@comma{} @code{attribute} (attribute names) and @code{argument} (named arguments) were split off from @code{keyword}@comma{} @code{preprocessor} and @code{property}.
+@item
+New: When the imports of a buffer change@comma{} ELPH restarts Lean's processing of the buffer@comma{} which rebuilds the imports; buffers in the background are marked @samp{Lean:stale} in the mode line and restarted once focused.  @samp{C-c C-r} (@code{elph-restart-file}) restarts a file by hand.  See @emph{Restarting files} in the @emph{Configuration} chapter and @code{elph-auto-restart}.
+@end itemize
+
+@node Version 090 from 2026-10-07
+@section Version 0.9.0 from 2026-10-07
+
+@itemize
+@item
+Nael is now a tree-sitter based major mode.  Highlighting@comma{} indentation@comma{} Imenu@comma{} declaration navigation and Outline headings are all derived from the parse tree of the @uref{https://github.com/Julian/tree-sitter-lean, tree-sitter-lean} grammar instead of from regular expressions.  Nael offers to install that grammar; see @code{nael-grammar-recipe} and the @emph{Grammar} section of the @emph{Configuration} chapter.
+@item
+Nael now requires Emacs version 30.1 (instead of 29.1).
+@item
+New: Indentation.  Previous versions had no indentation rules of their own@comma{} so @samp{TAB} fell back to @code{indent-relative}@comma{} which merely copies the indentation of the line above.  See the new @code{nael-indent-offset} and @code{nael-indent-signature-offset} options.
+@item
+New: Outline headings for declarations@comma{} namespaces and sections@comma{} i.e. @code{outline-minor-mode} folds Lean code now.
+@item
+New: List motion across bracketed terms@comma{} Lean's Unicode brackets included@comma{} i.e. @code{forward-sexp}@comma{} @code{down-list}@comma{} @code{backward-up-list} and @code{show-paren-mode} know about @samp{⟨…⟩}@comma{} @samp{⦃…⦄} and their kin now.
+@item
+How much is highlighted is governed by the Emacs-wide @code{treesit-font-lock-level} option now.  At its default value of 3@comma{} more of the syntax is highlighted than before; set it to 2 for a calmer buffer.
+@item
+Imenu now groups definitions by kind — @emph{Definition}@comma{} @emph{Namespace}@comma{} @emph{Theorem} and @emph{Type} — instead of listing them all in one flat index.
+@item
+Removed@comma{} as tree-sitter replaces them: the variables @code{nael-font-lock-defaults}@comma{} @code{nael-imenu-generic-expression}@comma{} @code{nael-syntax-definition} and @code{nael-syntax-definition-pre}@comma{} as well as the functions @code{nael-navigation-defun-beginning}@comma{} @code{nael-navigation-defun-end} and @code{nael-navigation-defun-name}.
+@item
+The syntax table no longer treats @samp{«} and @samp{»} as comment delimiters.  Escaped identifiers like @samp{«foo bar»} are symbols@comma{} which is what they are to Lean.
+@item
+@code{nael-mode} declares @code{lean-ts-mode} as one of its parent modes@comma{} so configuration that others wrote for that name applies to Nael too.
+@end itemize
+
+@node Version 082 from 2026-02-22
+@section Version 0.8.2 from 2026-02-22
+
+@itemize
+@item
+Improved rules for Font-Lock: Highlight identifiers in their definitions.  For example@comma{} in “def foo : Nat := 123”@comma{} @samp{foo} will be highlighted (via Font-Lock).
+@end itemize
+
+@node Version 080 from 2026-12-16
+@section Version 0.8.0 from 2026-12-16
+
+@itemize
+@item
+Fix bugs related to automatic abbreviation expansion:
+@item
+Backslash-dot-space now correctly expands to middledot-space@comma{} all while the cursor is positioned after the space character.
+@item
+Adjacent abbreviations expand correctly@comma{} i.e. backslash-dot-backslash expands the first abbreviation@comma{} resulting in middledot-backslash.
+@item
+Two abbreviations have been dropped@comma{} namely backslash and plus-space.
+@end itemize
+
+@node Version 070 from 2025-12-15
+@section Version 0.7.0 from 2025-12-15
+
+@itemize
+@item
+Remove the @code{nael-markdown} package.  Move its code into @code{nael} package instead.  (Wrapped into @code{with-eval-after-load}.)
+@item
+@code{nael} is now on @uref{https://melpa.org/#/nael, Melpa} and @uref{https://stable.melpa.org/#/nael, Melpa-Stable}.  @code{nael-lsp} is not there yet.  (Addendum: @code{nael-lsp} is available on Melpa (and Melpa-Stable) too@comma{} since )
+@end itemize
+
+@node Version 062 from 2025-11-30
+@section Version 0.6.2 from 2025-11-30
+
+@itemize
+@item
+Re-add readme as .texi and .info to repository because Nael might soon be added to Melpa which won't build Info manuals itself.
+@end itemize
+
+@node Version 060 from 2025-11-30
+@section Version 0.6.0 from 2025-11-30
+
+@itemize
+@item
+Remove .texi@comma{} .info@comma{} and -autoloads.el files from repository.  Thus@comma{} don't load autoloads-files from other Elisp sources.  This makes Nael compatible with package-vc.
+@item
+build.el: Only build files/targets passed as command-line arguments.  Valid arguments are abbreviations@comma{} autoloads@comma{} compile@comma{} info and root-readme.
+@item
+dir-locals.el: Remove an assignment of a non-core Emacs variable which lead to Emacs asking for confirmation.
+@item
+README: Provide installation instructions via package-vc-selected-packages and use-package :vc.
+@item
+Add several autoload-cookies.  This allows for simpler use-package expressions.
+@item
+README: Add changelog chapter.
+@item
+nael@comma{} nael-abbrev:
+@itemize
+@item
+Rename nael-abbrev-table-only-singletons to nael-abbrev-singleton-table.
+@item
+Rename nael-abbrev-table-only-skeletons to nael-abbrev-skeleton-table.
+@end itemize
+@end itemize
+
+@node License and Maintenance
+@chapter License and Maintenance
+
+ELPH is effectively licensed under GNU GPL version 3 only.  More precisely@comma{} it is licensed under Apache-2.0 and sublicensed under GPL-3.0.
+
+ELPH is maintained by @emph{Tristan Ravitch}.  It is a fork of Nael@comma{} which is maintained by @emph{Mekeor Melire} (@email{mailto:mekeor@@posteo.de, mekeor@@posteo.de}) on @uref{https://codeberg.org/mekeor/nael, Codeberg}.
+
+@bye

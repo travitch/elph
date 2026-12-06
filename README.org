@@ -1,110 +1,124 @@
-#+title: Nael — An Emacs major mode for Lean
-#+author: Mekeor Melire
+#+title: ELPH: An Emacs major mode for Lean
+#+author: Tristan Ravitch
 #+language: en
 #+texinfo_dir_category: Emacs misc features
 #+texinfo_dir_desc: Major mode for Lean.
-#+texinfo_dir_title: Nael: (nael).
-#+export_file_name: nael/nael.texi
+#+texinfo_dir_title: ELPH: (elph).
+#+export_file_name: elph/elph.texi
 #+options: toc:nil
 
-WARNING: This repository is a fork of the [upstream Nael](https://codeberg.org/mekeor/nael) to explore tree-sitter based indentation and highlighting for Lean.  Part of the motivation is to be able to use [treesit-fold](https://github.com/emacs-tree-sitter/treesit-fold) for code folding in Lean.  Consider this fork to be low-quality and unsupported.
+WARNING: This repository is a fork of Mekeor Melire's [[https://codeberg.org/mekeor/nael][Nael]] that contains a substantial amount of uncritically AI-generated code.  ELPH started as an experiment in using tree-sitter for syntax highlighting and indentation in Nael, but has drifted enough from the vision of Nael to merit a fork.  Consider this fork to be low-quality and poorly-maintained.
 
-Nael is a package that extends [[https://www.gnu.org/software/emacs/][GNU Emacs]] for the [[https://lean-lang.org][Lean]] language.  It is a radically refactored fork of [[https://github.com/leanprover-community/lean4-mode][Lean4-Mode]] with focus on simplicity, modularity and integration into Emacs' core.
+Like ELPH, the Emacs Lean Prover for Hypotheses (ELPH) is a major mode for editing [[https://lean-lang.org][Lean]] programs.  It integrates as much as possible with the Emacs core, while supporting extensions that provide a good user experience.  Major features include:
 
-The ~nael~ package defines the major mode.  Syntax highlighting, indentation, navigation and Imenu are driven by [[https://www.gnu.org/software/emacs/manual/html_node/elisp/Parsing-Program-Source.html][Emacs' built-in tree-sitter support]], using the [[https://github.com/Julian/tree-sitter-lean][tree-sitter-lean]] grammar, which Nael offers to install for you.  It also defines an [[https://www.gnu.org/software/emacs/manual/html_node/emacs/Input-Methods.html][input method]] for typing Unicode symbols with the abbreviations of the official Lean plugins, like =\alpha= for =α=.  It teaches Emacs' built-in [[https://microsoft.github.io/language-server-protocol/ Language Server Protocol][LSP]] client [[https://www.gnu.org/software/emacs/manual/html_node/eglot/][Eglot]] about [[https://github.com/leanprover/lean4/blob/master/src/Lean/Data/Lsp/Extra.lean][Lean-specific LSP-extensions]] and displays that information — the tactic state and the expected type at point — in an info view of its own, similar to the “[[https://github.com/leanprover/vscode-lean4/blob/master/vscode-lean4/manual/manual.md#infoview][info view]]” in [[https://marketplace.visualstudio.com/items?itemName=leanprover.lean4][vscode-lean]] that many are familiar with, including pinning a goal while you look elsewhere.  (Alternatively, [[https://www.gnu.org/software/emacs/manual/html_node/emacs/Programming-Language-Doc.html][ElDoc]] can display it.)
+- Eglot integration for proof actions and maintaining a language server connection
+- Syntax highlighting, indentation, and theorem folding based on a combination of a [[https://github.com/travitch/tree-sitter-lean][tree-sitter grammar for Lean]] and semantic tokens from the language server
+- An input method for Lean's symbols using the built-in Quail system
+- An infoviewer to show goals and detailed type information, with structured goals and interactive navigation
+- Visualization of elaboration progress (using the Lean LSP RPC extensions)
+- A Loogle search interface that can use local or remote servers, with infoviewer integration
 
 * Get Started
 
-To install Nael the easy way, first set up [[https://melpa.org/#/getting-started][Melpa]] as package-archive, then type =M-x package-install RET nael RET=.  For more detailed instructions, consult the /Installation/ chapter below.
+ELPH requires Emacs 31.1 or later.
 
-When you open a Lean file for the first time, Nael offers to install the Lean tree-sitter grammar, which takes a few seconds.  Answer with =y=.  See the /Grammar/ section below if you prefer to install it yourself, or if the question does not appear.
+To install ELPH the easy way, try ~use-package~:
+
+#+begin_src emacs-lisp
+(use-package elph
+  :vc ( :doc "README.org"
+        :lisp-dir "elph"
+        :url "https://github.com/travitch/elph.git"))
+#+end_src
+
+When you open a Lean file for the first time, ELPH offers to install the Lean tree-sitter grammar, which takes a few seconds.  Answer with =y=.  See the /Grammar/ section below if you prefer to install it yourself, or if the question does not appear.
+
+For more detailed instructions, consult the /Installation/ chapter below.
 
 * Usage
 
 Language Server Protocol (LSP):
 
 - =C-c C-e= (~eglot~) starts Eglot, the LSP client.
-- =C-h .= (~eldoc-doc-buffer~) displays the ElDoc documentation buffer: hover documentation (unless the info view shows it) and signatures at point, and also the tactic state and expected type if the info view is disabled (see below).
 
-Info view (tactic state, expected type, messages and hover):
+** Info view (tactic state, expected type, messages and hover)
 
-- The info view turns on by itself once Eglot manages the buffer.  The window =*nael-info*= follows point: it shows the tactic state where there is one and the expected type where there is none.
-- =C-c C-v= (~nael-infoview-display~) displays the info view, turning it on in the current buffer if necessary.
-- =C-c C-p= (~nael-infoview-pin~) pins the info view at its current location, so that you can move elsewhere — to read a lemma, say — while the goal stays in view.  A pinned view still updates when you edit the buffer.  Press =C-c C-p= again for a new view that follows point.
-- =C-c M-p= (~nael-infoview-pin-copy~) opens an additional pinned view at point, while the existing one keeps following.
+The info view is available once Eglot manages the buffer.  The window =*elph-info*= follows point.  It shows the tactic state where there is one and the expected type where there is none.
+- =C-c C-v= (~elph-infoview-display~) displays the info view, turning it on in the current buffer if necessary.
+- =C-c C-p= (~elph-infoview-pin~) pins the info view at its current location, so that you can move elsewhere — to read a lemma, say — while the goal stays in view.  A pinned view still updates when you edit the buffer.  Press =C-c C-p= again for a new view that follows point.
+- =C-c M-p= (~elph-infoview-pin-copy~) opens an additional pinned view at point, while the existing one keeps following.
 - Inside an info view, =p= pins or unpins, =P= opens a pinned copy, =u= makes a pinned view follow point again, =RET= jumps to the view's location, =g= re-queries the language server and =q= closes the window.
-- On an expression of a goal, an expected type or a message, =i= (~nael-infoview-lean-describe-subexpr~) describes the highlighted subexpression — the term with its implicit arguments, its type and the docstring of its head constant — in the echo area, or in the buffer =*nael-subexpr*= if it does not fit, as hovering over a subterm does in VS Code.  =M-.= (~nael-infoview-lean-goto-subexpr~) visits its definition, =C-u M-.= that of its type; =M-,= (~xref-go-back~) returns to the view's location.
+- On an expression of a goal, an expected type or a message, =i= (~elph-infoview-lean-describe-subexpr~) describes the highlighted subexpression — the term with its implicit arguments, its type and the docstring of its head constant — in the echo area, or in the buffer =*elph-subexpr*= if it does not fit, as hovering over a subterm does in VS Code.  =M-.= (~elph-infoview-lean-goto-subexpr~) visits its definition, =C-u M-.= that of its type; =M-,= (~xref-go-back~) returns to the view's location.
 - The /Hovered term/ section, right after the tactic state, describes the same way the term the mouse hovers over in the tactic state, or the term at point after a command in the view (in any section); it keeps showing the last one while point or the mouse is elsewhere, so that you can read it, and disappears when the view moves to another location.
 - Content that no longer describes the location — while Lean is still answering, or where there is no tactic state — stays in place, dimmed, instead of disappearing.
 - The /Messages/ section, after the goals, shows Lean's diagnostics on the line of point — errors, warnings and information such as the output of =#check= or =#eval= — each headed by its position and severity, with expressions and goals rendered like the goals above.  A diagnostic spanning several lines, such as the =unsolved goals= of a whole proof, shows on each of them.  The section updates as Lean elaborates or after edits, even while point rests, and disappears on lines without messages.
-- The /Hover/ section, last, shows the hover information at point in full — the signature and the whole docstring, which the echo area cuts to one line — its markdown rendered by ~markdown-ts-view-mode~ if available, else by ~gfm-view-mode~ of the markdown-mode package, else as plain text, with Lean code blocks highlighted by ~nael-mode~.  While the following view is visible, ElDoc does not show hover in the echo area; while it is hidden, ElDoc shows hover as before.  Pinned views show the hover at their own location and do not keep it out of the echo area.  The section ends with =Defined at FILE:LINE=, where the name at point is defined (=textDocument/definition=), also for declarations of the current file and local variables, which Lean's hover does not locate; =RET= or a click there visits it.
-- Traces (=set_option trace.… true=) show as headings such as =▶ [Meta.synthInstance] ✅️ Inhabited Nat=.  =TAB=, =RET= or a click on a heading expands or collapses it in place; children that Lean has not sent yet are fetched when first expanded.
+- The /Hover/ section, last, shows the hover information at point in full — the signature and the whole docstring, which the echo area cuts to one line — its markdown rendered by ~markdown-ts-view-mode~ if available, else by ~gfm-view-mode~ of the markdown-mode package, else as plain text, with Lean code blocks highlighted by ~elph-mode~.  While the following view is visible, ElDoc does not show hover in the echo area; while it is hidden, ElDoc shows hover as before.  Pinned views show the hover at their own location and do not keep it out of the echo area.  The section ends with =Defined at FILE:LINE=, where the name at point is defined (=textDocument/definition=), also for declarations of the current file and local variables, which Lean's hover does not locate; =RET= or a click there visits it.
 - Goals are Lean's /interactive goals/, as in VS Code: each goal shows its case label, its hypotheses (several with the same type on one line, a ~let~ with its value after ~:=~) and its target after =⊢= (=|= in ~conv~ mode), in Lean's own line breaks and indentation.  Goal diffs are highlighted: in green what the last tactic changed or added, in red what the next one will change or remove.  Moving point over a goal highlights the subexpression at point.
 
-Elaboration progress:
+** Elaboration progress
 
-- While the Lean server elaborates the buffer, the mode line shows how much of it is done, e.g. =Lean:42%=, the lines not yet elaborated are shaded, and on graphical frames a bar in the left fringe marks them.  Everything disappears once the whole buffer has been elaborated.  If elaboration stops due to a fatal error — an import that cannot be found, say, or a crashed worker — the mode line shows =Lean:fatal error= and the affected lines are shaded in red instead.
+While the Lean server elaborates the buffer, the mode line shows how much of it is done, e.g. =Lean:42%=, the lines not yet elaborated are shaded, and on graphical frames a bar in the left fringe marks them.  Everything disappears once the whole buffer has been elaborated.  If elaboration stops due to a fatal error — an import that cannot be found, say, or a crashed worker — the mode line shows =Lean:fatal error= and the affected lines are shaded in red instead.
 
-Changed imports:
+** Changed dependent files
 
-- When a file that the buffer imports changes — you save it, or another program writes it — Lean does not elaborate the buffer again by itself: it reports that the imports are out of date, and Nael then restarts Lean's processing of the file, which rebuilds the changed imports (once) and elaborates the buffer's current text anew.  The buffer's text is left as it is.
-- Only the buffer you are looking at is restarted right away: the one in the selected window of the frame that has the input focus.  Other buffers are marked =Lean:stale= in the mode line, and restarted once you have been looking at them for half a second, so that saving a file does not have Lean rebuild and re-elaborate every open file that depends on it at once.
-- =C-c C-r= (~nael-restart-file~) restarts Lean's processing of the current buffer's file at any time, as the "Restart File" command of Lean's VS Code extension does.
-- If the imports are still reported out of date right after an automatic restart — they cannot be built, say — Nael does not try again by itself: the mark stays, a message says so, and =C-c C-r= restarts the file once you have fixed the problem.
+When a file that the buffer imports changes, Lean does not elaborate the buffer again by itself.  Instead, it reports that the imports are out of date, and ELPH then restarts Lean's processing of the file, which rebuilds the changed imports (once) and elaborates the buffer's current text anew.  The buffer's text is left as it is.  If you have a buffer with changed dependencies focused, elph will re-elaborate it.  Other buffers are marked =Lean:stale= in the mode line, and restarted once you have been looking at them for half a second, so that saving a file does not have Lean rebuild and re-elaborate every open file that depends on it at once.
 
-Unicode input:
+- =C-c C-r= (~elph-restart-file~) restarts Lean's processing of the current buffer's file at any time, as the "Restart File" command of Lean's VS Code extension does.
+- If the imports are still reported out of date right after an automatic restart — they cannot be built, say — ELPH does not try again by itself: the mark stays, a message says so, and =C-c C-r= restarts the file once you have fixed the problem.
+
+** Unicode input
 
 - Type a backslash and an abbreviation to insert a symbol: =\alpha= or =\a= inserts =α=, =\to= inserts =→=.  An abbreviation is translated once the next character cannot continue it, and some, like =\<>= for =⟨⟩=, leave point between two sides.  =\\= inserts a backslash.
 - =C-c C-a= or =C-\= (~toggle-input-method~) turns the input method off and on.
-- =C-c C-k= (~nael-input-help~) echoes the abbreviations that insert the character at point, or, if active, the selected region.
+- =C-c C-k= (~elph-input-help~) echoes the abbreviations that insert the character at point, or, if active, the selected region.
 - =C-h C-\= (~describe-input-method~) lists every abbreviation, and =C-u C-x == (~describe-char~) also tells how to type the character at point.  While typing an abbreviation, =TAB= lists its completions.
 
-Build:
+** Navigation
 
-- =C-c C-c= (~project-compile~) prompts for a command to build the current project.  It will suggest =lake build= because Nael configures the ~compile-command~ variable.
-
-Navigation:
+Elph uses the tree-sitter grammar and semantic tokens to configure emacs built-in infrastructure to provide structured navigation.
 
 - =C-M-a= (~beginning-of-defun~) and =C-M-e= (~end-of-defun~) move to the beginning or end of the surrounding declaration.
 - =C-M-f= (~forward-sexp~), =C-M-d= (~down-list~) and =C-M-u= (~backward-up-list~) move across bracketed terms, Lean's Unicode brackets like =⟨…⟩=, =⦃…⦄= and =⌈…⌉= included.
 - =M-a= (~backward-sentence~) and =M-e= (~forward-sentence~) move to the beginning or end of the current sentence.
 - =M-g i= (~imenu~) jumps to an interactively chosen definition in current buffer.
 - =M-x outline-minor-mode= folds and unfolds declarations, namespaces and sections.
-- =M-x hs-minor-mode= folds and unfolds the proofs of theorems, keeping their statements visible: =C-c @ C-c= (~hs-toggle-hiding~) toggles the proof at point, =C-c @ C-t= (~hs-hide-all~) hides all of them.  Once the Lean server has elaborated the whole file, its document symbols tell where each declaration begins and ends, so that a declaration that tree-sitter misparses does not keep the others from folding; until then, and without a server, the declarations are those that tree-sitter parses.  Set ~nael-fold-node-types~ and ~nael-fold-keywords~ to fold other declarations, such as definitions, too, or ~nael-fold-hideshow~ to =nil= to fold bracketed terms instead.
+- =M-x hs-minor-mode= folds and unfolds the proofs of theorems, keeping their statements visible: =C-c @ C-c= (~hs-toggle-hiding~) toggles the proof at point, =C-c @ C-t= (~hs-hide-all~) hides all of them.  Once the Lean server has elaborated the whole file, its document symbols tell where each declaration begins and ends, so that a declaration that tree-sitter misparses does not keep the others from folding; until then, and without a server, the declarations are those that tree-sitter parses.  Set ~elph-fold-node-types~ and ~elph-fold-keywords~ to fold other declarations, such as definitions, too, or ~elph-fold-hideshow~ to =nil= to fold bracketed terms instead.
 
-Indentation:
+** Indentation
+
+Elph combines a tree-sitter Lean grammar and semantic information from the Lean language server to try to provide intelligent indentation.  The tree-sitter grammar is necessarily incomplete because Lean supports nearly arbitrary syntax extensions.  As a result, there will always be some parse errors from the tree-sitter grammar.  Elph uses the definition boundaries reported by the Lean language server, which has a complete view, to limit the impact of parse errors.
 
 - =TAB= (~indent-for-tab-command~) indents the current line, =C-M-\= (~indent-region~) the active region.
 - Pressing =TAB= again right away moves the line on to the next plausible column, from the deepest to column 0, and around again.  After the last line of a nested block, it is up to you which enclosing block the next line belongs to, and no parser can tell before you have written it.
-- Nael indents from the parse tree, not from a set of regular expressions.  Each top-level command is parsed on its own for this, so that a construct the grammar misparses does not disturb the commands after it.  Where the grammar cannot make sense of a construct — Lean's ~for~ and ~while~ loops, for example, are not modeled by it — the affected lines are left exactly as you wrote them, since Lean's indentation is significant and a wrong guess would change what your code means.
+- ELPH indents from the parse tree, not from a set of regular expressions.  Each top-level command is parsed on its own for this, so that a construct the grammar misparses does not disturb the commands after it.  Where the grammar cannot make sense of a construct — Lean's ~for~ and ~while~ loops, for example, are not modeled by it — the affected lines are left exactly as you wrote them, since Lean's indentation is significant and a wrong guess would change what your code means.
 - For the same reason, where the Lean server has processed a command without error, =C-M-\= and electric indentation leave its lines alone until you change them: Lean accepted their columns.  An explicit =TAB= on a line still indents it.
 
-Comments:
+** Comments
 
 - =M-;= (~comment-dwim~) toggles the active region as comment or, if no region is active, creates a comment at end of line.
 - =M-q= (~prog-fill-reindent-defun~) fills the string- or comment-paragraph at point, or reindents the point-surrounding declaration.
 
 * Configuration
 
-To view the complete list of Nael's user option variables from within Emacs, customize the group ~nael~ (and its child-groups) with =M-x customize-group RET nael RET=.  This chapter highlights and elaborates on some of them.
+To view the complete list of ELPH's user option variables from within Emacs, customize the group ~elph~ (and its child-groups) with =M-x customize-group RET elph RET=.  This chapter highlights and elaborates on some of them.
 
-As an exception, Emacs customization groups cannot include keymaps.  You can bind custom keys in ~nael-mode-map~ like this:
+As an exception, Emacs customization groups cannot include keymaps.  You can bind custom keys in ~elph-mode-map~ like this:
 
 #+begin_src emacs-lisp
-(keymap-set nael-mode-map "C-c ." #'highlight-symbol-at-point)
+(keymap-set elph-mode-map "C-c ." #'highlight-symbol-at-point)
 #+end_src
 
-To automatically enable features (e.g. Eglot) when Nael is started, customize ~nael-mode-hook~ as follows:
+To automatically enable features (e.g. Eglot) when ELPH is started, customize ~elph-mode-hook~ as follows:
 
 #+begin_src emacs-lisp
-(add-hook 'nael-mode-hook #'eglot-ensure)
+(add-hook 'elph-mode-hook #'eglot-ensure)
 #+end_src
 
 ** Grammar
 
-Nael needs the Lean tree-sitter grammar [[https://github.com/Julian/tree-sitter-lean][tree-sitter-lean]].  The recipe to build it from source is the ~nael-grammar-recipe~ option, which Nael appends to ~treesit-language-source-alist~; an entry for ~lean~ that you have added there yourself takes precedence.  The recipe pins a revision on purpose, because tree-sitter grammars rename and restructure nodes between releases, which would silently leave highlighting and indentation doing nothing.
+ELPH needs the Lean tree-sitter grammar [[https://github.com/travitch/tree-sitter-lean][tree-sitter-lean]].  The recipe to build it from source is the ~elph-grammar-recipe~ option, which ELPH appends to ~treesit-language-source-alist~; an entry for ~lean~ that you have added there yourself takes precedence.  The recipe pins a revision on purpose, because tree-sitter grammars rename and restructure nodes between releases, which would silently leave highlighting and indentation doing nothing.
 
-Nael offers to install the grammar when you first visit a Lean file.  You can also install it yourself at any time with =M-x treesit-install-language-grammar RET lean RET=, and check an existing installation by evaluating =(treesit-ready-p 'lean)=.  Either way, Git and a C compiler need to be available, and the resulting shared library lands in =~/.emacs.d/tree-sitter/=.  The rest of Nael — Unicode input, LSP, compilation — works without the grammar, so a Lean buffer stays usable if the installation fails.
+ELPH offers to install the grammar when you first visit a Lean file.  You can also install it yourself at any time with =M-x treesit-install-language-grammar RET lean RET=, and check an existing installation by evaluating =(treesit-ready-p 'lean)=.  Either way, Git and a C compiler need to be available, and the resulting shared library lands in =~/.emacs.d/tree-sitter/=.  The rest of ELPH — Unicode input, LSP, compilation — works without the grammar, so a Lean buffer stays usable if the installation fails.
 
 ** Highlighting
 
@@ -114,36 +128,36 @@ How much of the syntax is highlighted is governed by the Emacs-wide ~treesit-fon
 (setopt treesit-font-lock-level 4)
 #+end_src
 
-To highlight only some of what a level offers, remove features from ~nael-font-lock-feature-list~ before Nael is loaded, or call ~treesit-font-lock-recompute-features~ in a buffer-local hook.
+To highlight only some of what a level offers, remove features from ~elph-font-lock-feature-list~ before ELPH is loaded, or call ~treesit-font-lock-recompute-features~ in a buffer-local hook.
 
 ** Semantic highlighting
 
-When Eglot is attached, the Lean language server supplies semantic highlighting of its own: it tells keywords and local variables apart for sure where it has elaborated the code, even in notations, macros and commands that the tree-sitter grammar does not know.  Nael hands highlighting over from tree-sitter to the server there (~nael-semantic-mode~), rather than adding the server's faces on top of tree-sitter's, which would let tree-sitter's mistakes show through:
+When Eglot is attached, the Lean language server supplies semantic highlighting of its own: it tells keywords and local variables apart for sure where it has elaborated the code, even in notations, macros and commands that the tree-sitter grammar does not know.  ELPH hands highlighting over from tree-sitter to the server there (~elph-semantic-mode~), rather than adding the server's faces on top of tree-sitter's, which would let tree-sitter's mistakes show through:
 
-- Nael requests the server's semantic tokens itself, after you pause typing and as the server makes progress, and turns the client's own semantic highlighting (~eglot-semantic-tokens-mode~) off in Nael buffers meanwhile.
+- ELPH requests the server's semantic tokens itself, after you pause typing and as the server makes progress, and turns the client's own semantic highlighting (~eglot-semantic-tokens-mode~) off in ELPH buffers meanwhile.
 - The tokens count for the text that the server had elaborated when they were requested.  An edit hands the top-level command it touches, and everything after it, back to tree-sitter until the server has caught up.
-- In that text, tree-sitter's features for what the server classifies itself — ~keyword~, ~preprocessor~, ~variable~ and ~property~, see ~nael-semantic-superseded-features~ — are left out, and the server's faces are added to the rest.  Within the parse errors of tree-sitter, where it evidently misunderstood code that Lean elaborated, only its lexical features are kept: comments, strings, numbers and punctuation (~nael-semantic-lexical-features~).
+- In that text, tree-sitter's features for what the server classifies itself — ~keyword~, ~preprocessor~, ~variable~ and ~property~, see ~elph-semantic-superseded-features~ — are left out, and the server's faces are added to the rest.  Within the parse errors of tree-sitter, where it evidently misunderstood code that Lean elaborated, only its lexical features are kept: comments, strings, numbers and punctuation (~elph-semantic-lexical-features~).
 - The server classifies only keywords that begin like an identifier (=fun=, =theorem=, =#check=), local variables, projections, recursive functions where they are bound, =sorry=-like tactics and the markup of Verso doc comments.  Everything else — declared names, types, constants, numbers, strings, comments, operators, symbolic keywords such as =∀= and =λ=, attributes and named arguments — stays with tree-sitter.
 
 The options:
 
-- ~nael-semantic-highlighting~, =t= by default.  Set it to =nil= to have tree-sitter highlight everything, with the client's semantic highlighting on top, as in previous versions.
-- ~nael-semantic-treesit-policy~ decides which tree-sitter features stay where the server has elaborated the code: =complement= (the default) keeps all but the superseded ones, =lexical= keeps only the lexical ones, and a list of features keeps those.
-- ~nael-semantic-faces~ maps the server's token types to faces, ~nael-semantic-modifier-faces~ its modifiers.  =sorry=, =admit= and =stop= get the face ~nael-semantic-sorry~.
-- ~nael-semantic-yield-faces~: where tree-sitter marks a name as being declared or bound (~font-lock-variable-name-face~ and the like), that face wins over the face that the server's token of a variable would give it.
-- ~nael-semantic-delay~, 0.3 seconds by default, is how long Nael waits before requesting tokens, so that requests are coalesced.
+- ~elph-semantic-highlighting~, =t= by default.  Set it to =nil= to have tree-sitter highlight everything, with the client's semantic highlighting on top, as in previous versions.
+- ~elph-semantic-treesit-policy~ decides which tree-sitter features stay where the server has elaborated the code: =complement= (the default) keeps all but the superseded ones, =lexical= keeps only the lexical ones, and a list of features keeps those.
+- ~elph-semantic-faces~ maps the server's token types to faces, ~elph-semantic-modifier-faces~ its modifiers.  =sorry=, =admit= and =stop= get the face ~elph-semantic-sorry~.
+- ~elph-semantic-yield-faces~: where tree-sitter marks a name as being declared or bound (~font-lock-variable-name-face~ and the like), that face wins over the face that the server's token of a variable would give it.
+- ~elph-semantic-delay~, 0.3 seconds by default, is how long ELPH waits before requesting tokens, so that requests are coalesced.
 
 For example, to let the server alone decide about everything but comments, strings, numbers and punctuation:
 
 #+begin_src emacs-lisp
-(setopt nael-semantic-treesit-policy 'lexical)
+(setopt elph-semantic-treesit-policy 'lexical)
 #+end_src
 
 ** Indentation
 
-~nael-indent-offset~, 2 by default, is the width of one indentation step.
+~elph-indent-offset~, 2 by default, is the width of one indentation step.
 
-~nael-indent-signature-offset~, 4 by default, is the width used for the continuation of a wrapped declaration signature.  Lean's style guide indents such a continuation twice as far as the declaration's body, so that the two can be told apart:
+~elph-indent-signature-offset~, 4 by default, is the width used for the continuation of a wrapped declaration signature.  Lean's style guide indents such a continuation twice as far as the declaration's body, so that the two can be told apart:
 
 #+begin_src lean
 theorem foo (n : Nat) :
@@ -151,140 +165,128 @@ theorem foo (n : Nat) :
   omega
 #+end_src
 
-Set it to the value of ~nael-indent-offset~ to indent both alike, as some projects prefer.
+Set it to the value of ~elph-indent-offset~ to indent both alike, as some projects prefer.
 
-~nael-indent-cycle~, =t= by default, makes a repeated =TAB= cycle through the columns of the enclosing blocks.  The commands that cycle when repeated are those of ~nael-indent-cycle-commands~.
+~elph-indent-cycle~, =t= by default, makes a repeated =TAB= cycle through the columns of the enclosing blocks.  The commands that cycle when repeated are those of ~elph-indent-cycle-commands~.
 
-~nael-indent-keep-checked~, =t= by default, makes indentation leave alone the lines of commands that the Lean server has processed without error, as long as they have not changed since.  Set it to =nil= to have =C-M-\= reindent such lines too.
+~elph-indent-keep-checked~, =t= by default, makes indentation leave alone the lines of commands that the Lean server has processed without error, as long as they have not changed since.  Set it to =nil= to have =C-M-\= reindent such lines too.
 
 These options are marked safe for file- and directory-local variables, so a project can carry its own convention in its =.dir-locals.el=.
 
 ** Info view
 
-~nael-prepare-infoview~, =t= by default, turns ~nael-infoview-mode~ on whenever Eglot starts managing a Nael buffer, and off when it stops.  While the mode is on, ElDoc no longer shows the tactic state and expected type; it keeps showing everything else.  Set the option to =nil= to have ElDoc show goals as in previous versions; =C-c C-v= then still turns on the info view for one buffer.
+~elph-prepare-infoview~, =t= by default, turns ~elph-infoview-mode~ on whenever Eglot starts managing a ELPH buffer, and off when it stops.  While the mode is on, ElDoc no longer shows the tactic state and expected type; it keeps showing everything else.  Set the option to =nil= to have ElDoc show goals as in previous versions; =C-c C-v= then still turns on the info view for one buffer.
 
-~nael-infoview-display-buffer-action~ decides where the following view appears: by default in a side window on the right whose width is fixed, so that the window does not change size as goals grow and shrink.  ~nael-infoview-pinned-display-buffer-action~ does the same for pinned views, each of which gets a window of its own.  For example, to show the following view below the code instead:
+~elph-infoview-display-buffer-action~ decides where the following view appears: by default in a side window on the right whose width is fixed, so that the window does not change size as goals grow and shrink.  ~elph-infoview-pinned-display-buffer-action~ does the same for pinned views, each of which gets a window of its own.  For example, to show the following view below the code instead:
 
 #+begin_src emacs-lisp
-(setopt nael-infoview-display-buffer-action
+(setopt elph-infoview-display-buffer-action
         '((display-buffer-reuse-window display-buffer-in-side-window)
           (side . bottom) (slot . 0) (window-height . 0.3)))
 #+end_src
 
-A window above or below others is resized per ~nael-infoview-window-resize~: by default it grows to fit, up to ~nael-infoview-window-max-height~, but never shrinks while you move.
+A window above or below others is resized per ~elph-infoview-window-resize~: by default it grows to fit, up to ~elph-infoview-window-max-height~, but never shrinks while you move.
 
-~nael-infoview-lean-term-goal~ chooses when the expected type is shown: only where there is no tactic state (the default; elsewhere it mostly repeats the tactic state's target), or =always=.
+~elph-infoview-lean-term-goal~ chooses when the expected type is shown: only where there is no tactic state (the default; elsewhere it mostly repeats the tactic state's target), or =always=.
 
-The faces of goals are in the customization group ~nael-infoview-lean~: ~nael-infoview-lean-case~, ~nael-infoview-lean-goal-prefix~, ~nael-infoview-lean-hyp-name~, ~nael-infoview-lean-instance-name~ (type-class instances), ~nael-infoview-lean-type-name~ (hypotheses that are types), ~nael-infoview-lean-inserted~ and ~nael-infoview-lean-removed~ (goals and hypotheses that a tactic adds or removes), one face per kind of subexpression diff (~nael-infoview-lean-was-changed~, ~nael-infoview-lean-will-change~ and so on), and ~nael-infoview-lean-subexpr-highlight~ for the subexpression at point, which ~nael-infoview-lean-highlight-subexpr~ turns off.  The width at which Lean breaks lines is the server's option =format.width=.
+The faces of goals are in the customization group ~elph-infoview-lean~: ~elph-infoview-lean-case~, ~elph-infoview-lean-goal-prefix~, ~elph-infoview-lean-hyp-name~, ~elph-infoview-lean-instance-name~ (type-class instances), ~elph-infoview-lean-type-name~ (hypotheses that are types), ~elph-infoview-lean-inserted~ and ~elph-infoview-lean-removed~ (goals and hypotheses that a tactic adds or removes), one face per kind of subexpression diff (~elph-infoview-lean-was-changed~, ~elph-infoview-lean-will-change~ and so on), and ~elph-infoview-lean-subexpr-highlight~ for the subexpression at point, which ~elph-infoview-lean-highlight-subexpr~ turns off.  The width at which Lean breaks lines is the server's option =format.width=.
 
-~nael-infoview-lean-hover~, =t= by default, shows the Hover section; set it to =nil= to have no Hover section and hover always in the echo area.  ~nael-infoview-lean-hover-definition~, =t= by default, adds where the name at point is defined to the section; set it to =nil= to save the request.  ~nael-infoview-lean-select-subexpr-by~ chooses what selects the term of the Hovered term section: =(point mouse)= by default; remove =lean-subexpr= from ~nael-infoview-sources-alist~ to do without the section.  ~nael-infoview-lean-hover-markdown-mode~ chooses the mode that renders the section's markdown: =auto= (the default) prefers ~markdown-ts-view-mode~, which is built into Emacs 31 but needs the =markdown= and =markdown-inline= tree-sitter grammars, then ~gfm-view-mode~; =nil= means plain text.  Nael keeps hover out of the echo area by putting a wrapper in place of Eglot's ElDoc hover function (~eglot-hover-eldoc-function~) in ~eldoc-documentation-functions~, in Nael buffers where ~nael-infoview-mode~ is on.
+~elph-infoview-lean-hover~, =t= by default, shows the Hover section; set it to =nil= to have no Hover section and hover always in the echo area.  ~elph-infoview-lean-hover-definition~, =t= by default, adds where the name at point is defined to the section; set it to =nil= to save the request.  ~elph-infoview-lean-select-subexpr-by~ chooses what selects the term of the Hovered term section: =(point mouse)= by default; remove =lean-subexpr= from ~elph-infoview-sources-alist~ to do without the section.  ~elph-infoview-lean-hover-markdown-mode~ chooses the mode that renders the section's markdown: =auto= (the default) prefers ~markdown-ts-view-mode~, which is built into Emacs 31 but needs the =markdown= and =markdown-inline= tree-sitter grammars, then ~gfm-view-mode~; =nil= means plain text.  ELPH keeps hover out of the echo area by putting a wrapper in place of Eglot's ElDoc hover function (~eglot-hover-eldoc-function~) in ~eldoc-documentation-functions~, in ELPH buffers where ~elph-infoview-mode~ is on.
 
-~nael-infoview-dim-delay~, 0.3 seconds by default, is how long a section may wait for the language server before it is dimmed as outdated.
+~elph-infoview-dim-delay~, 0.3 seconds by default, is how long a section may wait for the language server before it is dimmed as outdated.
 
-~nael-rpc-has-widgets~, =t= by default, makes Nael's LSP clients send Lean the initialization option =hasWidgets=, without which the messages of the Messages section are plain text, without expandable traces.  The option has a cost: Lean then replaces each trace in the diagnostics that Flymake shows by the placeholder =(trace)=, which Nael rewrites to a note pointing to the info view.  Set it to =nil=, and restart the server, to have Flymake show traces in full instead.  The faces of messages are ~nael-infoview-lean-error~, ~nael-infoview-lean-warning~, ~nael-infoview-lean-information~, ~nael-infoview-lean-hint~, ~nael-infoview-lean-message-position~, ~nael-infoview-lean-trace-class~ and ~nael-infoview-lean-trace-indicator~; ~nael-infoview-lean-trace-indicators~ sets the fold indicators.
+~elph-rpc-has-widgets~, =t= by default, makes ELPH's LSP clients send Lean the initialization option =hasWidgets=, without which the messages of the Messages section are plain text, without expandable traces.  The option has a cost: Lean then replaces each trace in the diagnostics that Flymake shows by the placeholder =(trace)=, which ELPH rewrites to a note pointing to the info view.  Set it to =nil=, and restart the server, to have Flymake show traces in full instead.  The faces of messages are ~elph-infoview-lean-error~, ~elph-infoview-lean-warning~, ~elph-infoview-lean-information~, ~elph-infoview-lean-hint~, ~elph-infoview-lean-message-position~, ~elph-infoview-lean-trace-class~ and ~elph-infoview-lean-trace-indicator~; ~elph-infoview-lean-trace-indicators~ sets the fold indicators.
 
-The info view is not specific to Lean: each section comes from a /source/ registered with ~nael-infoview-define-source~, and ~nael-infoview-sources-alist~ maps major modes to the sources they show.
+The info view is not specific to Lean: each section comes from a /source/ registered with ~elph-infoview-define-source~, and ~elph-infoview-sources-alist~ maps major modes to the sources they show.
 
 ** Elaboration progress
 
-Nael displays the =$/lean/fileProgress= notifications of the Lean server.  Each of the three displays can be turned off: ~nael-progress-show-mode-line~, ~nael-progress-show-shading~ and ~nael-progress-show-fringe~, all =t= by default.  The fringe bar is only shown on graphical frames.
+ELPH displays the =$/lean/fileProgress= notifications of the Lean server.  Each of the three displays can be turned off: ~elph-progress-show-mode-line~, ~elph-progress-show-shading~ and ~elph-progress-show-fringe~, all =t= by default.  The fringe bar is only shown on graphical frames.
 
-The percentage in the mode line is the share of the buffer, by characters, before the first line that is still being elaborated; it stays below 100% until the server reports that it is done.  The indicator is the variable ~nael-progress-mode-line-string~, which Nael adds to ~mode-line-misc-info~; if your mode line does not show that, add the variable to your mode line yourself.
+The percentage in the mode line is the share of the buffer, by characters, before the first line that is still being elaborated; it stays below 100% until the server reports that it is done.  The indicator is the variable ~elph-progress-mode-line-string~, which ELPH adds to ~mode-line-misc-info~; if your mode line does not show that, add the variable to your mode line yourself.
 
-The shading uses the faces ~nael-progress-processing~ and ~nael-progress-fatal-error~, which only set a background, so that the highlighting stays readable; the fringe bar uses ~nael-progress-fringe~ and ~nael-progress-fringe-fatal-error~, the mode line ~nael-progress-mode-line~ and ~nael-progress-mode-line-fatal-error~.  For example:
+The shading uses the faces ~elph-progress-processing~ and ~elph-progress-fatal-error~, which only set a background, so that the highlighting stays readable; the fringe bar uses ~elph-progress-fringe~ and ~elph-progress-fringe-fatal-error~, the mode line ~elph-progress-mode-line~ and ~elph-progress-mode-line-fatal-error~.  For example:
 
 #+begin_src emacs-lisp
-(set-face-background 'nael-progress-processing "#eef3fa")
+(set-face-background 'elph-progress-processing "#eef3fa")
 #+end_src
 
-The Lean server reports progress many times per second; ~nael-progress-delay~, 0.1 seconds by default, is how long Nael waits before displaying the latest report, so that a burst of reports is displayed only once.
+The Lean server reports progress many times per second; ~elph-progress-delay~, 0.1 seconds by default, is how long ELPH waits before displaying the latest report, so that a burst of reports is displayed only once.
 
 ** Restarting files
 
-When a file that a buffer imports changes, the Lean server publishes the information diagnostic /Imports are out of date and should be rebuilt/ at the top of the buffer; Lean's watchdog sends it to the open files that import a file that was saved (=textDocument/didSave=) or changed on disk (=workspace/didChangeWatchedFiles=; Eglot reports changes on disk only for files that it does not manage).  Nael recognizes it, and the header error /Imports are out of date and must be rebuilt/, by ~nael-stale-imports-regexp~.  It restarts a file by closing and opening it again in the server, with the parameter =dependencyBuildMode= set to =once=.
+When a file that a buffer imports changes, the Lean server publishes the information diagnostic /Imports are out of date and should be rebuilt/ at the top of the buffer; Lean's watchdog sends it to the open files that import a file that was saved (=textDocument/didSave=) or changed on disk (=workspace/didChangeWatchedFiles=; Eglot reports changes on disk only for files that it does not manage).  ELPH recognizes it, and the header error /Imports are out of date and must be rebuilt/, by ~elph-stale-imports-regexp~.  It restarts a file by closing and opening it again in the server, with the parameter =dependencyBuildMode= set to =once=.
 
-~nael-auto-restart~, =focused= by default, restarts the buffer in the selected window of a focused frame (on a terminal, the selected window counts as focused) as soon as its imports are out of date, and any other buffer once it is focused.  Set it to =nil= to have buffers only marked =Lean:stale=, and restart them with =C-c C-r= yourself.
+~elph-auto-restart~, =focused= by default, restarts the buffer in the selected window of a focused frame (on a terminal, the selected window counts as focused) as soon as its imports are out of date, and any other buffer once it is focused.  Set it to =nil= to have buffers only marked =Lean:stale=, and restart them with =C-c C-r= yourself.
 
-~nael-auto-restart-min-interval~, 5 seconds by default, is the least time between two automatic restarts of a buffer: further changes of its imports in the meantime are covered by one more restart once the time has passed.  If the imports are reported out of date by the new worker before it has processed the buffer, the automatic restart did not help, and Nael does not restart the buffer by itself again until you do with =C-c C-r=.
+~elph-auto-restart-min-interval~, 5 seconds by default, is the least time between two automatic restarts of a buffer: further changes of its imports in the meantime are covered by one more restart once the time has passed.  If the imports are reported out of date by the new worker before it has processed the buffer, the automatic restart did not help, and ELPH does not restart the buffer by itself again until you do with =C-c C-r=.
 
-The mode-line indicator is the variable ~nael-restart-mode-line-string~, which Nael adds to ~mode-line-misc-info~ next to the progress indicator, with the face ~nael-restart-mode-line~.
+The mode-line indicator is the variable ~elph-restart-mode-line-string~, which ELPH adds to ~mode-line-misc-info~ next to the progress indicator, with the face ~elph-restart-mode-line~.
 
 ** Input method
 
-Nael's input method is called =Nael= and built on Emacs' Quail.  ~nael-mode~ makes it the buffer's default input method and activates it.  Set ~nael-input-method-activate~ to =nil= to start with it off and turn it on with =C-\= when needed, or set ~nael-input-method~ to another input method, or to =nil= to leave input methods alone.  Elsewhere, e.g. in a comment buffer or the minibuffer, type =C-u C-\ Nael RET=.
+ELPH's input method is called =ELPH= and built on Emacs' Quail.  ~elph-mode~ makes it the buffer's default input method and activates it.  Set ~elph-input-method-activate~ to =nil= to start with it off and turn it on with =C-\= when needed, or set ~elph-input-method~ to another input method, or to =nil= to leave input methods alone.  Elsewhere, e.g. in a comment buffer or the minibuffer, type =C-u C-\ ELPH RET=.
 
-If the optional dependency [[https://github.com/minad/cape][Cape]] is installed, Nael also completes the abbreviations at point: ~nael-mode~ adds ~cape-nael~, which Cape derives from the input method as it derives ~cape-tex~ from =TeX=, to ~completion-at-point-functions~, ahead of Eglot's.  Typing =\al= and =M-TAB= (~completion-at-point~), or letting a completion UI like [[https://github.com/minad/corfu][Corfu]] pop up, offers =\alpha= and the other abbreviations that start with =\al=, annotated with their symbols; choosing one inserts its symbol, with point between the sides of a pair like =⟨⟩=.  ~cape-nael~ is also a command, to bind to a key.  This is most useful with the input method turned off, since the input method translates abbreviations while they are typed.  Set ~nael-input-capf~ to =nil= to do without.
+If the optional dependency [[https://github.com/minad/cape][Cape]] is installed, ELPH also completes the abbreviations at point: ~elph-mode~ adds ~cape-elph~, which Cape derives from the input method as it derives ~cape-tex~ from =TeX=, to ~completion-at-point-functions~, ahead of Eglot's.  Typing =\al= and =M-TAB= (~completion-at-point~), or letting a completion UI like [[https://github.com/minad/corfu][Corfu]] pop up, offers =\alpha= and the other abbreviations that start with =\al=, annotated with their symbols; choosing one inserts its symbol, with point between the sides of a pair like =⟨⟩=.  ~cape-elph~ is also a command, to bind to a key.  This is most useful with the input method turned off, since the input method translates abbreviations while they are typed.  Set ~elph-input-capf~ to =nil= to do without.
 
-The abbreviations come from the official Lean plugin for VS Code, which is a Git submodule of Nael's repository; =emacs -x build.el input-method= generates =nael/nael-input-rules.el= from it.
+The abbreviations come from the official Lean plugin for VS Code, which is a Git submodule of ELPH's repository; =emacs -x build.el input-method= generates =elph/elph-input-rules.el= from it.
 
 * Installation
 
-Nael requires Emacs version 31.1 or newer, built with tree-sitter support, which is the default since Emacs 29.  Evaluate =(treesit-available-p)= to make sure.  Nael also needs the Lean tree-sitter grammar; see the /Grammar/ section of the /Configuration/ chapter above.
+ELPH requires Emacs version 31.1 or newer, built with tree-sitter support, which is the default since Emacs 29.  Evaluate =(treesit-available-p)= to make sure.  ELPH also needs the Lean tree-sitter grammar; see the /Grammar/ section of the /Configuration/ chapter above.
 
-Nael's LSP-based features (via Eglot) require Lean version 4 to be [[https://lean-lang.org/install/manual/][installed]].
+ELPH's LSP-based features (via Eglot) require Lean version 4 to be [[https://lean-lang.org/install/manual/][installed]].
 
-Optionally, if [[https://github.com/minad/cape][Cape]] is installed, Nael uses it to complete the abbreviations of its input method at point; see the /Input method/ section of the /Configuration/ chapter.  Nael does not depend on Cape otherwise, and works the same without it.
-
-** Installation from Melpa
-
-The ~nael~ package is available on [[https://melpa.org/#/nael][Melpa]] (and [[https://stable.melpa.org/#/nael][Melpa-Stable]]).  To install, first add the package-archive by adding this code to your Emacs initialization file and evaluating it interactively.
-
-#+begin_src emacs-lisp
-(require 'package)
-(add-to-list 'package-archives '("melpa" . "https://melpa.org/packages/") t)
-(package-initialize)
-#+end_src
-
-Then type =M-x package-refresh-contents RET=.  Finally, choose one of the following approaches:  ⦿ To install interactively, type =M-x package-install RET nael RET=.  ⦿ To install via package selection, add =(setopt package-selected-packages '(nael))= to your init file, evaluate it, and type =M-x package-install-selected-packages RET=.  ⦿ To install via Use-Package, add =(use-package nael :ensure t)= to your init file and evaluate it.
+Optionally, if [[https://github.com/minad/cape][Cape]] is installed, ELPH uses it to complete the abbreviations of its input method at point; see the /Input method/ section of the /Configuration/ chapter.  ELPH does not depend on Cape otherwise, and works the same without it.
 
 ** Installation from Sources
 
 *** Manual Installation
 
-First clone the Git repository, then, in your Emacs initialization file, add Nael to ~load-path~ and load it.  For lazy loading the autoloads-file needs to be build beforehand.
+First clone the Git repository, then, in your Emacs initialization file, add ELPH to ~load-path~ and load it.  For lazy loading the autoloads-file needs to be build beforehand.
 
 #+begin_src emacs-lisp
-;; git clone https://codeberg.org/mekeor/nael.git ~/path/to/nael
+;; git clone https://github.com/travitch/elph.git ~/path/to/elph
 
-(add-to-list 'load-path "~/path/to/nael/nael")
+(add-to-list 'load-path "~/path/to/elph/elph")
 
 ;; Option 1, eager loading:
-(require 'nael)
+(require 'elph)
 
 ;; Option 2, lazy loading:
-;; cd ~/path/to/nael && make autoloads
-;; (require 'nael-autoloads)
+;; cd ~/path/to/elph && make autoloads
+;; (require 'elph-autoloads)
 
 ;; Optionally, make readme available as info manual:
 (require 'info)
 (info-initialize)
-(add-to-list 'Info-directory-list "~/path/to/nael/nael")
+(add-to-list 'Info-directory-list "~/path/to/elph/elph")
 #+end_src
 
 *** Installation via ~package-vc~
 
-Since version 29 from 2023, Emacs ships with ~package-vc~ which enables the built-in package manager ~package~ to install from version-controlled source repositories.  Keep in mind to regularly upgrade such packages with the command ~package-vc-upgrade~ or ~package-vc-upgrade-all~.  (And please ignore the warnings that arise when ~package-vc~ attempts to byte-compile all Elisp source files in the repository instead of just the package-specific ones.)
+Emacs ships with ~package-vc~ which enables the built-in package manager ~package~ to install from version-controlled source repositories.  Keep in mind to regularly upgrade such packages with the command ~package-vc-upgrade~ or ~package-vc-upgrade-all~.  (And please ignore the warnings that arise when ~package-vc~ attempts to byte-compile all Elisp source files in the repository instead of just the package-specific ones.)
 
 **** Installation via ~package-vc-selected-packages~
 
-In your Emacs session, select packages per ~package-vc-selected-packages~ variable and install them with =M-x package-vc-install-selected-packages RET=.  Persist the package selection in your Emacs initialization file too.  ~package-vc~ will generate the autoloads-file automatically.  To lazy-load Nael, load the autoloads-file.
+In your Emacs session, select packages per ~package-vc-selected-packages~ variable and install them with =M-x package-vc-install-selected-packages RET=.  Persist the package selection in your Emacs initialization file too.  ~package-vc~ will generate the autoloads-file automatically.  To lazy-load ELPH, load the autoloads-file.
 
 #+begin_src emacs-lisp
 (require 'package-vc)
 
 (setopt package-vc-selected-packages
-        '((nael
+        '((elph
            :doc "README.org"
-           :lisp-dir "nael"
-           :url "https://codeberg.org/mekeor/nael.git")))
+           :lisp-dir "elph"
+           :url "https://github.com/travitch/elph.git")))
 
 (package-initialize)
 
 ;; Option 1, lazy loading:
-(require 'nael-autoloads)
+(require 'elph-autoloads)
 
 ;; Option 2, eager loading:
-;; (require 'nael)
+;; (require 'elph)
 #+end_src
 
 **** Installation via ~use-package~ =:vc=
@@ -292,84 +294,14 @@ In your Emacs session, select packages per ~package-vc-selected-packages~ variab
 Since version 30 from 2025, Emacs' popular ~use-package~ macro supports a =:vc= keyword as interface to ~package-vc~.  (Because each package has autoload-cookies on relevant expressions, and because ~use-package~ will load the autoloads-file that is generated at installation, you don't need to specify load-triggers like =:mode=.  I.e. lazy-loading should work out of the box.)
 
 #+begin_src emacs-lisp
-(use-package nael
+(use-package elph
   :vc ( :doc "README.org"
-        :lisp-dir "nael"
-        :url "https://codeberg.org/mekeor/nael.git"))
+        :lisp-dir "elph"
+        :url "https://github.com/travitch/elph.git"))
 #+end_src
-
-* Changelog
-
-** Unreleased
-
-- Nael now requires Emacs version 31.1 (instead of 30.1).
-- Removed: The ~nael-lsp~ package, and with it support for lsp-mode.  Nael supports Eglot as LSP client.
-- New: Repeating =TAB= cycles the line through the columns of the enclosing blocks; see ~nael-indent-cycle~.
-- New: Indentation leaves alone the lines of commands that the Lean server has accepted, unless you indent a line explicitly with =TAB=; see ~nael-indent-keep-checked~.
-- Changed: Indentation parses each top-level command on its own, so that a misparsed command no longer disturbs the ones after it.  The later tactics of a block, and the later elements of a =do= block, align with the earlier ones, and the first line of a =by= or =do= block indents from the line that opens the block, rather than from the declaration around it, unless that line ended before the block, as a wrapped signature ends with its ~:=~.
-- Changed: Unicode symbols are typed with the input method =Nael=, built on Quail, which replaces the Abbrev tables and Skeletons of ~nael-abbrev~ and ~nael-skeleton~.  It is active in Nael buffers by default; see ~nael-input-method~ and ~nael-input-method-activate~.  Abbreviations translate as they are typed, without a space or newline after them, =\\= inserts a backslash, and Emacs' help for input methods (=C-h C-\=, =C-u C-x ==) lists them.  =C-c C-a= now toggles the input method, =C-c C-k= is now ~nael-input-help~, and ~nael-abbrev-capf~ is replaced by ~cape-nael~, which Nael derives with the optional dependency Cape if it is installed; see ~nael-input-capf~.
-- New: ~hs-minor-mode~ folds the proofs of theorems, with the help of the Lean server's document symbols (=textDocument/documentSymbol=) once it has elaborated the file; see ~nael-fold-hideshow~.
-- New: An info view for the tactic state and the expected type at point, replacing ElDoc for this purpose; see the /Info view/ sections of the /Usage/ and /Configuration/ chapters.  It updates about 0.1 seconds after point comes to rest instead of ElDoc's 0.5 seconds, never displays a goal for a position point has already left, keeps its size, and can be pinned to a location with =C-c C-p=.  Set ~nael-prepare-infoview~ to =nil= to keep using ElDoc.
-- The info view shows Lean's interactive goals (the RPC procedures ~Lean.Widget.getInteractiveGoals~ and ~getInteractiveTermGoal~) instead of plain text: hypotheses, targets, case labels, ~let~ values and goal diffs keep their structure and the server's formatting, and each subexpression carries its information from the server for features to come, such as hovering over a subterm.  Lean's remote procedure calls are implemented in ~nael-rpc~.
-- New: A /Messages/ section in the info view shows the diagnostics on the line of point from Lean's interactive diagnostics (~Lean.Widget.getInteractiveDiagnostics~), with expressions, goals and expandable traces whose children are fetched on demand.  Nael now sends Lean the initialization option =hasWidgets=; see ~nael-rpc-has-widgets~.
-- New: A /Hover/ section in the info view shows the full hover information at point (=textDocument/hover=); while the info view is visible, ElDoc leaves hover out of the echo area.  See ~nael-infoview-lean-hover~.
-- New: The Hover section ends with where the name at point is defined, a link to it.  In an info view, =i= describes the subexpression at point of a goal, expected type or message, with its type and docstring (~Lean.Widget.InteractiveDiagnostics.infoToInteractive~), and =M-.= visits its definition (~Lean.Widget.getGoToLocation~).
-- New: A /Hovered term/ section in the info view describes the term of the tactic state that the mouse hovers over, or the term at point in the view.
-- New key bindings in ~nael-mode-map~: =C-c C-p= (~nael-infoview-pin~), =C-c M-p= (~nael-infoview-pin-copy~) and =C-c C-v= (~nael-infoview-display~).
-- Requests for the tactic state and the expected type that ElDoc issues are now cancelled when superseded, and their answers are dropped when point has moved on.
-- New: While the Lean server elaborates a buffer, its progress is shown in the mode line, the lines not yet elaborated are shaded, and a bar marks them in the fringe; see the /Elaboration progress/ sections of the /Usage/ and /Configuration/ chapters.
-- Fixed: After ~eglot-shutdown~, moving point in a Nael buffer no longer reports “No current JSON-RPC connection”.
-- New: Where the Lean server has elaborated the code, its semantic highlighting replaces tree-sitter's for the categories the server classifies, instead of being added on top of it, and tree-sitter keeps only its lexical highlighting within its own parse errors; see /Semantic highlighting/ in the /Configuration/ chapter.  Set ~nael-semantic-highlighting~ to =nil= for the previous behaviour.
-- Changed: The font-lock features ~binder-notation~ (=∀=, =λ=, =∑= and the like), ~warning~ (=sorry= and run-time escape hatches), ~attribute~ (attribute names) and ~argument~ (named arguments) were split off from ~keyword~, ~preprocessor~ and ~property~.
-- New: When the imports of a buffer change, Nael restarts Lean's processing of the buffer, which rebuilds the imports; buffers in the background are marked =Lean:stale= in the mode line and restarted once focused.  =C-c C-r= (~nael-restart-file~) restarts a file by hand.  See /Restarting files/ in the /Configuration/ chapter and ~nael-auto-restart~.
-
-** Version 0.9.0 from 2026-10-07
-
-- Nael is now a tree-sitter based major mode.  Highlighting, indentation, Imenu, declaration navigation and Outline headings are all derived from the parse tree of the [[https://github.com/Julian/tree-sitter-lean][tree-sitter-lean]] grammar instead of from regular expressions.  Nael offers to install that grammar; see ~nael-grammar-recipe~ and the /Grammar/ section of the /Configuration/ chapter.
-- Nael now requires Emacs version 30.1 (instead of 29.1).
-- New: Indentation.  Previous versions had no indentation rules of their own, so =TAB= fell back to ~indent-relative~, which merely copies the indentation of the line above.  See the new ~nael-indent-offset~ and ~nael-indent-signature-offset~ options.
-- New: Outline headings for declarations, namespaces and sections, i.e. ~outline-minor-mode~ folds Lean code now.
-- New: List motion across bracketed terms, Lean's Unicode brackets included, i.e. ~forward-sexp~, ~down-list~, ~backward-up-list~ and ~show-paren-mode~ know about =⟨…⟩=, =⦃…⦄= and their kin now.
-- How much is highlighted is governed by the Emacs-wide ~treesit-font-lock-level~ option now.  At its default value of 3, more of the syntax is highlighted than before; set it to 2 for a calmer buffer.
-- Imenu now groups definitions by kind — /Definition/, /Namespace/, /Theorem/ and /Type/ — instead of listing them all in one flat index.
-- Removed, as tree-sitter replaces them: the variables ~nael-font-lock-defaults~, ~nael-imenu-generic-expression~, ~nael-syntax-definition~ and ~nael-syntax-definition-pre~, as well as the functions ~nael-navigation-defun-beginning~, ~nael-navigation-defun-end~ and ~nael-navigation-defun-name~.
-- The syntax table no longer treats =«= and =»= as comment delimiters.  Escaped identifiers like =«foo bar»= are symbols, which is what they are to Lean.
-- ~nael-mode~ declares ~lean-ts-mode~ as one of its parent modes, so configuration that others wrote for that name applies to Nael too.
-
-** Version 0.8.2 from 2026-02-22
-
-- Improved rules for Font-Lock: Highlight identifiers in their definitions.  For example, in “def foo : Nat := 123”, =foo= will be highlighted (via Font-Lock).
-
-** Version 0.8.0 from 2026-12-16
-
-- Fix bugs related to automatic abbreviation expansion:
-- Backslash-dot-space now correctly expands to middledot-space, all while the cursor is positioned after the space character.
-- Adjacent abbreviations expand correctly, i.e. backslash-dot-backslash expands the first abbreviation, resulting in middledot-backslash.
-- Two abbreviations have been dropped, namely backslash and plus-space.
-
-** Version 0.7.0 from 2025-12-15
-
-- Remove the ~nael-markdown~ package.  Move its code into ~nael~ package instead.  (Wrapped into ~with-eval-after-load~.)
-- ~nael~ is now on [[https://melpa.org/#/nael][Melpa]] and [[https://stable.melpa.org/#/nael][Melpa-Stable]].  ~nael-lsp~ is not there yet.  (Addendum: ~nael-lsp~ is available on Melpa (and Melpa-Stable) too, since )
-
-** Version 0.6.2 from 2025-11-30
-
-- Re-add readme as .texi and .info to repository because Nael might soon be added to Melpa which won't build Info manuals itself.
-
-** Version 0.6.0 from 2025-11-30
-
-- Remove .texi, .info, and -autoloads.el files from repository.  Thus, don't load autoloads-files from other Elisp sources.  This makes Nael compatible with package-vc.
-- build.el: Only build files/targets passed as command-line arguments.  Valid arguments are abbreviations, autoloads, compile, info and root-readme.
-- dir-locals.el: Remove an assignment of a non-core Emacs variable which lead to Emacs asking for confirmation.
-- README: Provide installation instructions via package-vc-selected-packages and use-package :vc.
-- Add several autoload-cookies.  This allows for simpler use-package expressions.
-- README: Add changelog chapter.
-- nael, nael-abbrev:
-  - Rename nael-abbrev-table-only-singletons to nael-abbrev-singleton-table.
-  - Rename nael-abbrev-table-only-skeletons to nael-abbrev-skeleton-table.
 
 * License and Maintenance
 
-Nael is effectively licensed under GNU GPL version 3 only.  More precisely, it is licensed under Apache-2.0 and sublicensed under GPL-3.0.
+ELPH is effectively licensed under GNU GPL version 3 only.  More precisely, it is licensed under Apache-2.0 and sublicensed under GPL-3.0.
 
-Nael is maintained by /Mekeor Melire/ ([[mailto:mekeor@posteo.de][mekeor@posteo.de]]) on [[https://codeberg.org/mekeor/nael][Codeberg]].
+ELPH is maintained by /Tristan Ravitch/ on [[https://github.com/travitch/elph][Github]].  It is a fork of Nael, which is maintained by /Mekeor Melire/ ([[mailto:mekeor@posteo.de][mekeor@posteo.de]]) on [[https://codeberg.org/mekeor/nael][Codeberg]].
