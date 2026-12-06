@@ -90,7 +90,7 @@
   "Major mode for Lean."
   :group 'languages
   :link '(emacs-library-link :tag "Source Lisp File" "elph.el")
-  :link '(url-link :tag "Website" "https://codeberg.org/mekeor/nael")
+  :link '(url-link :tag "Website" "https://github.com/travitch/elph")
   :prefix "elph-"
   :tag "ELPH")
 
