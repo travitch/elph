@@ -100,7 +100,12 @@ Examples:
     (nael-hover-test-plain
       (should-not (nael-infoview-lean-format-hover contents))))
   (should-not (nael-infoview-lean--render-hover nil))
-  (should-not (nael-infoview-lean--render-hover '(:contents []))))
+  (should-not (nael-infoview-lean--render-hover '(:hover (:contents []))))
+  ;; A definition alone shows nothing.
+  (should-not (nael-infoview-lean--render-hover
+               '(:hover nil :definition (:uri "file:///a.lean"
+                                         :range (:start (:line 0 :character 0)
+                                                 :end (:line 0 :character 1)))))))
 
 (ert-deftest nael-infoview-hover-test-lean-code-fontified ()
   "The code of ```lean blocks gets the faces of Nael's fontifier."
@@ -222,6 +227,8 @@ Point is on line 3, column 2."
      (forward-line 2)
      (forward-char 2)
      (let* ((nael-infoview-sources-alist '((nael-hover-test-mode lean-hover)))
+            ;; Only hover is requested, unless a test asks for more.
+            (nael-infoview-lean-hover-definition nil)
             (nael-hover-test-view (nael-infoview--create-view
                                    " *nael-hover-test-view*" nil)))
        (unwind-protect

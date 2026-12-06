@@ -54,7 +54,8 @@
   :group 'nael-infoview)
 
 (defcustom nael-infoview-sources-alist
-  '((nael-mode lean-goal lean-term-goal lean-messages lean-hover))
+  '((nael-mode lean-goal lean-subexpr lean-term-goal lean-messages
+               lean-hover))
   "Alist mapping major modes to the sources shown for their buffers.
 Each element is (MODE SOURCE...).  A buffer uses the first element
 whose MODE it is derived from."
@@ -225,6 +226,16 @@ Return NAME."
 (defvar nael-infoview--pinned nil
   "The live pinned views.")
 
+(defvar nael-infoview-request-view nil
+  "The view whose section is being requested, while a `:request' runs.
+Sources whose state depends on the view itself, not only on its
+location, read it; see `nael-infoview-refresh-view-source'.")
+
+(defvar nael-infoview-relocate-functions nil
+  "Functions called with a view when it moves to a new location.
+They run before the view's sections are scheduled, also when the view
+stays in place but its buffer was edited.")
+
 (defvar nael-infoview--last-buffer nil
   "The source buffer where a command was most recently run.")
 
@@ -388,6 +399,8 @@ delay.  Its content stays on screen until the response arrives."
         (with-current-buffer buffer (buffer-chars-modified-tick)))
   (nael-infoview--set-sources view (with-current-buffer buffer
                                      (nael-infoview--buffer-sources)))
+  (with-demoted-errors "Error in `nael-infoview-relocate-functions': %S"
+    (run-hook-with-args 'nael-infoview-relocate-functions view))
   (nael-infoview--schedule-all view nil))
 
 (defun nael-infoview--schedule-all (view immediately)
@@ -434,7 +447,8 @@ If IMMEDIATELY, request without waiting for the sources' delays."
               (save-excursion
                 (goto-char (nael-infoview--view-marker view))
                 (condition-case err
-                    (funcall (nael-infoview-source-request source) done)
+                    (let ((nael-infoview-request-view view))
+                      (funcall (nael-infoview-source-request source) done))
                   (error (funcall done 'error
                                   (error-message-string err))
                          nil))))))
@@ -462,6 +476,22 @@ following view is only refreshed while it is displayed."
       (setf (nael-infoview--section-timer section)
             (run-with-timer nael-infoview-refresh-delay nil
                             #'nael-infoview--fetch view section)))))
+
+(defun nael-infoview-refresh-view-source (view name)
+  "Query the section of source NAME of VIEW again, after the source's delay.
+For state that depends on the view itself, such as what is selected
+in it.  A pending query of the section is cancelled.  The section
+stays as it is until the response arrives, dimmed if it is late."
+  (when-let* (((nael-infoview--live-p view))
+              (section (nael-infoview--section-of view name)))
+    (nael-infoview--abort section)
+    (unless (nael-infoview--section-pending section)
+      (setf (nael-infoview--section-pending section) (float-time)))
+    (setf (nael-infoview--section-timer section)
+          (run-with-timer (nael-infoview-source-delay
+                           (nael-infoview--source name))
+                          nil #'nael-infoview--fetch view section))
+    (nael-infoview--schedule-dim view)))
 
 (defun nael-infoview--error-note (status payload)
   "Return a header note for a failed request with STATUS and PAYLOAD."

@@ -18,7 +18,18 @@
 ;;   (`nael-infoview-lean-toggle-trace').  The section is refreshed
 ;;   whenever the server publishes diagnostics for the buffer;
 ;; - `lean-hover': the full hover information, from LSP's
-;;   `textDocument/hover', its markdown rendered by a markdown mode.
+;;   `textDocument/hover', its markdown rendered by a markdown mode,
+;;   and where the name at point is defined, from
+;;   `textDocument/definition'.
+;;
+;; - `lean-subexpr': the term hovered over, or at point, in the view
+;;   itself, from `Lean.Widget.InteractiveDiagnostics.infoToInteractive';
+;;   see the section "The hovered term".
+;;
+;; In a view, `i' describes the subexpression at point of a goal,
+;; expected type or message (its type and docstring) and `M-.' visits
+;; its definition, through Lean's RPC procedures for VS Code's info
+;; view; see the section "Information about a subexpression".
 ;;
 ;; Calls go through `nael-rpc', whose transports are Eglot
 ;; (`nael-eglot') and lsp-mode (`nael-lsp').  While `nael-infoview-mode'
@@ -47,6 +58,8 @@
 (require 'eldoc)
 (require 'seq)
 (require 'subr-x)
+
+(require 'xref)
 
 (require 'nael)
 (require 'nael-infoview)
@@ -99,6 +112,17 @@ does not show hover in the echo area; while it is not, ElDoc shows
 hover as usual.  If nil, there is no Hover section and ElDoc always
 shows hover.  The section is shown where the info view's sources
 include `lean-hover', see `nael-infoview-sources-alist'."
+  :type 'boolean
+  :group 'nael-infoview-lean)
+
+(defcustom nael-infoview-lean-hover-definition t
+  "Whether the Hover section says where the hovered name is defined.
+If non-nil, the section also asks the server for the definition at
+point (LSP's `textDocument/definition') and ends with a line giving
+its file and line, which \\`RET' or a click visits.  This is the only
+place the Hover section shows where a declaration of the current file
+or a local variable comes from; for imported declarations, Lean's
+hover already names the module."
   :type 'boolean
   :group 'nael-infoview-lean)
 
@@ -250,6 +274,10 @@ section for the text properties."
                                         pos 'nael-infoview-lean-subexprs)
                                        (list info)))
             (setq pos next)))
+        ;; Called as the mouse moves over the text; see
+        ;; `nael-infoview-lean--subexpr-help-echo'.
+        (put-text-property beg end 'help-echo
+                           #'nael-infoview-lean--subexpr-help-echo)
         (when-let* ((face (cdr (assoc (plist-get info :diffStatus)
                                       nael-infoview-lean-diff-faces))))
           ;; Append, so that the faces of inner subexpressions win.
@@ -821,10 +849,126 @@ line breaks."
                              "\n"))))
       (unless (string-empty-p text) text))))
 
-(defun nael-infoview-lean--render-hover (hover)
-  "Render HOVER, the result of `textDocument/hover', or return nil."
-  (when (and hover (listp hover))
-    (nael-infoview-lean-format-hover (plist-get hover :contents))))
+(defun nael-infoview-lean--render-hover (payload)
+  "Render PAYLOAD of the Hover section, or return nil.
+PAYLOAD is (:hover HOVER :definition DEFINITION): the results of
+`textDocument/hover' and `textDocument/definition' at the location.
+The definition is shown, after the hover, only along with it."
+  (let ((hover (plist-get payload :hover)))
+    (when-let* (((and hover (listp hover)))
+                (text (nael-infoview-lean-format-hover
+                       (plist-get hover :contents))))
+      (if-let* ((location (nael-infoview-lean--first-location
+                           (plist-get payload :definition))))
+          (concat text "\n\n" (nael-infoview-lean--location-line location))
+        text))))
+
+(defun nael-infoview-lean--hover-key (payload)
+  "Return what identifies the rendering of PAYLOAD of the Hover section."
+  (list (plist-get (plist-get payload :hover) :contents)
+        (nael-infoview-lean--first-location (plist-get payload :definition))))
+
+;;;; Locations
+
+;; Where a name is defined comes from LSP's `textDocument/definition'
+;; for the Hover section and from Lean's `Lean.Widget.getGoToLocation'
+;; for the subexpressions of goals and messages; both answer with LSP
+;; Locations or LocationLinks.  A location is kept as (FILE POSITION),
+;; POSITION being an LSP Position, whose character counts UTF-16 code
+;; units.
+
+(defun nael-infoview-lean--location (location)
+  "Return (FILE POSITION) for LOCATION, an LSP Location or LocationLink.
+Return nil if it is not in a file."
+  (when (and location (listp location))
+    (let ((uri (or (plist-get location :targetUri)
+                   (plist-get location :uri)))
+          (range (or (plist-get location :targetSelectionRange)
+                     (plist-get location :targetRange)
+                     (plist-get location :range))))
+      (when-let* ((file (nael-rpc-uri-to-file uri)))
+        (list file (or (plist-get range :start) '(:line 0 :character 0)))))))
+
+(defun nael-infoview-lean--first-location (locations)
+  "Return the first location of LOCATIONS as (FILE POSITION), or nil.
+LOCATIONS is a Location, or a sequence of Locations or LocationLinks,
+as LSP's `textDocument/definition' answers."
+  (cond ((vectorp locations)
+         (seq-some #'nael-infoview-lean--location locations))
+        ((and (consp locations) (keywordp (car locations)))
+         (nael-infoview-lean--location locations))))
+
+(defun nael-infoview-lean--describe-location (location)
+  "Return LOCATION, (FILE POSITION), as FILE:LINE, LINE counting from 1."
+  (format "%s:%d" (abbreviate-file-name (car location))
+          (1+ (or (plist-get (cadr location) :line) 0))))
+
+(defvar-keymap nael-infoview-lean-location-map
+  :doc "Keymap on the locations shown in an info view."
+  "RET" #'nael-infoview-lean-visit-location
+  "<mouse-1>" #'nael-infoview-lean-visit-location
+  "<mouse-2>" #'nael-infoview-lean-visit-location)
+
+(defun nael-infoview-lean--location-line (location)
+  "Return the line of the Hover section that shows LOCATION."
+  (concat (propertize "Defined at " 'face 'shadow)
+          (propertize (nael-infoview-lean--describe-location location)
+                      'face 'link
+                      'nael-infoview-lean-location location
+                      'keymap nael-infoview-lean-location-map
+                      'mouse-face 'highlight
+                      'help-echo "mouse-1, RET: visit the definition")))
+
+(defun nael-infoview-lean--goto-position (position)
+  "Move point to POSITION, an LSP Position, in the current buffer.
+Its character counts UTF-16 code units, as LSP's do by default."
+  (goto-char (point-min))
+  (forward-line (or (plist-get position :line) 0))
+  (let ((units (or (plist-get position :character) 0)))
+    (while (and (> units 0) (not (eolp)))
+      (setq units (- units (if (> (char-after) #xFFFF) 2 1)))
+      (forward-char 1))))
+
+(defun nael-infoview-lean--main-window (view)
+  "Return a window to visit a location in, from wherever this is called.
+Side windows, such as the info view's, are not used: the selected
+window is preferred, then that of the source buffer of VIEW (an info
+view or nil), then any other."
+  (let* ((source (and view (nael-infoview--location-buffer view)))
+         (usable (lambda (window)
+                   (and (window-live-p window)
+                        (not (window-parameter window 'window-side))
+                        (not (window-minibuffer-p window))
+                        window))))
+    (or (funcall usable (selected-window))
+        (and source (funcall usable (get-buffer-window source)))
+        (seq-find usable (window-list nil 'nomini))
+        (selected-window))))
+
+(defun nael-infoview-lean-visit (location &optional view)
+  "Visit LOCATION, (FILE POSITION), outside the info view's windows.
+The location that VIEW, the current buffer's info view by default,
+shows (or point, outside a view) is pushed on the xref marker stack,
+so that \\[xref-go-back] returns there."
+  (let* ((view (or view nael-infoview--view))
+         (marker (and view (nael-infoview--view-marker view)))
+         (origin (if (and marker (marker-buffer marker))
+                     (copy-marker marker)
+                   (point-marker)))
+         (buffer (find-file-noselect (car location))))
+    (xref-push-marker-stack origin)
+    (select-window (nael-infoview-lean--main-window view))
+    (pop-to-buffer-same-window buffer)
+    (nael-infoview-lean--goto-position (cadr location))))
+
+(defun nael-infoview-lean-visit-location (&optional event)
+  "Visit the location at point, or clicked on with a mouse EVENT."
+  (interactive (list last-nonmenu-event))
+  (when (mouse-event-p event)
+    (posn-set-point (event-end event)))
+  (nael-infoview-lean-visit
+   (or (get-text-property (point) 'nael-infoview-lean-location)
+       (user-error "No location here"))))
 
 ;;;; Expanding and collapsing traces
 
@@ -1038,6 +1182,123 @@ INFO is as returned by `nael-infoview-lean-subexpr-at'."
           (setq end (next-single-property-change end prop nil (point-max))))
         (cons beg end)))))
 
+;;;; Information about a subexpression
+
+;; Every subexpression that the server tagged in a goal, an expected
+;; type or a message carries an RPC reference to its elaboration info.
+;; Two of Lean's procedures take it, as VS Code's info view uses them
+;; when hovering over a subterm and on "Go to Definition":
+;;
+;; - `Lean.Widget.InteractiveDiagnostics.infoToInteractive' answers
+;;   with an `InfoPopup': the subterm with its implicit arguments, its
+;;   type and the docstring of its head constant, each optional;
+;; - `Lean.Widget.getGoToLocation' answers with LSP LocationLinks to
+;;   the definition, declaration or type of the subterm.
+
+(defun nael-infoview-lean--subexpr-context (&optional pos)
+  "Return (INFO . RESULT) for the subexpression at POS, or signal an error.
+INFO is its `SubexprInfo', RESULT the live `nael-rpc-result' holding
+its reference.  POS defaults to point."
+  (let* ((pos (or pos (point)))
+         (info (or (nael-infoview-lean-subexpr-at pos)
+                   (user-error "No expression here")))
+         (result (get-text-property pos 'nael-infoview-lean-result)))
+    (unless (and result (nael-rpc-result-live-p result))
+      (user-error "The RPC session is closed; refresh the view (g)"))
+    (cons info result)))
+
+(defun nael-infoview-lean--present-p (value)
+  "Return non-nil if VALUE, an optional JSON value, is present."
+  (and value (not (eq value :null)) (not (eq value :json-false))))
+
+(defun nael-infoview-lean-format-info-popup (popup)
+  "Return POPUP, a Lean `InfoPopup' as JSON, as a string, or nil.
+The text is `EXPR : TYPE' (the type alone without the expression),
+then the docstring, rendered as the Hover section's markdown."
+  (let* ((expr (plist-get popup :exprExplicit))
+         (type (plist-get popup :type))
+         (doc (plist-get popup :doc))
+         (code (with-temp-buffer
+                 (when (nael-infoview-lean--present-p expr)
+                   (nael-infoview-lean--insert-code expr))
+                 (when (nael-infoview-lean--present-p type)
+                   (unless (bobp) (insert " : "))
+                   (nael-infoview-lean--insert-code type))
+                 ;; The references are not kept along with the text.
+                 (remove-list-of-text-properties
+                  (point-min) (point-max)
+                  '(nael-infoview-lean-subexprs help-echo))
+                 (buffer-string)))
+         (doc (and (stringp doc)
+                   (nael-infoview-lean-format-hover
+                    (list :kind "markdown" :value doc))))
+         (text (string-join (delq nil (list (and (not (string-empty-p code))
+                                                 code)
+                                            doc))
+                            "\n\n")))
+    (unless (string-empty-p text) text)))
+
+(defvar nael-infoview-lean--subexpr-cancel nil
+  "Canceller of the pending request about a subexpression, or nil.")
+
+(defun nael-infoview-lean--subexpr-call (method params-fn done)
+  "Call METHOD about the subexpression at point; DONE gets its value.
+PARAMS-FN is a function of the subexpression's `SubexprInfo' that
+returns the parameters.  A pending call of an earlier command is
+cancelled.  DONE is called with the JSON value of the result, whose
+references are released afterwards.  Failures are reported."
+  (pcase-let ((`(,info . ,result) (nael-infoview-lean--subexpr-context)))
+    (when nael-infoview-lean--subexpr-cancel
+      (funcall nael-infoview-lean--subexpr-cancel))
+    (setq nael-infoview-lean--subexpr-cancel
+          (nael-rpc-call-at
+           result method (funcall params-fn info)
+           (lambda (status payload)
+             (setq nael-infoview-lean--subexpr-cancel nil)
+             (if (not (eq status 'ok))
+                 (message "%s" (nael-infoview--error-note status payload))
+               (unwind-protect
+                   (funcall done (nael-rpc-result-value payload))
+                 (nael-rpc-dispose payload))))))))
+
+(defun nael-infoview-lean-describe-subexpr ()
+  "Describe the subexpression at point in an info view.
+Show it with its implicit arguments, its type and the docstring of
+its head constant: in the echo area if that fits, else in the buffer
+`*nael-subexpr*'.  The subexpression is the innermost one that Lean
+tagged, which `nael-infoview-lean-highlight-subexpr' highlights."
+  (interactive)
+  (nael-infoview-lean--subexpr-call
+   "Lean.Widget.InteractiveDiagnostics.infoToInteractive"
+   (lambda (info) (plist-get info :info))
+   (lambda (popup)
+     (if-let* ((text (nael-infoview-lean-format-info-popup popup)))
+         (display-message-or-buffer text "*nael-subexpr*")
+       (message "No information about this expression")))))
+
+(defun nael-infoview-lean-goto-subexpr (&optional kind)
+  "Visit the definition of the subexpression at point in an info view.
+KIND is \"definition\" (the default), \"declaration\" or \"type\"; with
+a prefix argument, interactively, the definition of its type.  The
+location the view shows is pushed on the xref marker stack, so that
+\\[xref-go-back] returns there."
+  (interactive (list (if current-prefix-arg "type" "definition")))
+  (let ((kind (or kind "definition")))
+    (nael-infoview-lean--subexpr-call
+     "Lean.Widget.getGoToLocation"
+     (lambda (info) (list :kind kind :info (plist-get info :info)))
+     (let ((view nael-infoview--view))
+       (lambda (locations)
+         (if-let* ((location (nael-infoview-lean--first-location locations)))
+             (nael-infoview-lean-visit location view)
+           (message "No %s found" (if (equal kind "type") "type definition"
+                                    kind))))))))
+
+(keymap-set nael-infoview-view-mode-map "i"
+            #'nael-infoview-lean-describe-subexpr)
+(keymap-set nael-infoview-view-mode-map "M-."
+            #'nael-infoview-lean-goto-subexpr)
+
 ;;;; Highlighting the subexpression at point
 
 (defvar-local nael-infoview-lean--highlight nil
@@ -1045,9 +1306,13 @@ INFO is as returned by `nael-infoview-lean-subexpr-at'."
 
 (defun nael-infoview-lean--highlight-at-point ()
   "Highlight the innermost subexpression at point in an info view."
+  (nael-infoview-lean--highlight-at (point)))
+
+(defun nael-infoview-lean--highlight-at (pos)
+  "Highlight the innermost subexpression at POS in an info view."
   (let ((bounds (and nael-infoview-lean-highlight-subexpr
-                     (when-let* ((info (nael-infoview-lean-subexpr-at)))
-                       (nael-infoview-lean-subexpr-bounds info)))))
+                     (when-let* ((info (nael-infoview-lean-subexpr-at pos)))
+                       (nael-infoview-lean-subexpr-bounds info pos)))))
     (cond
      ((null bounds)
       (when nael-infoview-lean--highlight
@@ -1061,8 +1326,115 @@ INFO is as returned by `nael-infoview-lean-subexpr-at'."
                    'face 'nael-infoview-lean-subexpr-highlight)))))
 
 (defun nael-infoview-lean--view-setup ()
-  "Set up the highlighting of subexpressions in an info view."
-  (add-hook 'post-command-hook #'nael-infoview-lean--highlight-at-point nil t))
+  "Set up the highlighting and selection of subexpressions in a view."
+  (add-hook 'post-command-hook #'nael-infoview-lean--highlight-at-point nil t)
+  (add-hook 'post-command-hook #'nael-infoview-lean--select-at-point nil t))
+
+;;;; The hovered term
+
+;; The section `lean-subexpr' describes the subexpression *selected*
+;; in its view, as `nael-infoview-lean-describe-subexpr' does: the one
+;; at point after each command in the view, and the one the mouse
+;; hovers over in the sections above it, such as the tactic state (see
+;; `nael-infoview-lean-select-subexpr-by').  Hovering is noticed
+;; through the `help-echo' of tagged text, a function that Emacs calls
+;; as the mouse moves and that shows no help.  The
+;; selection is kept when point or the mouse leaves the expressions,
+;; so that the section can be read, and dropped when the view moves
+;; to a new location; once the rendering it comes from is replaced,
+;; its references are released and the section disappears at its
+;; next query.
+
+(defcustom nael-infoview-lean-select-subexpr-by '(point mouse)
+  "What selects the term that the Hovered term section describes.
+A list of `point', for the subexpression at point after each command
+in an info view, and `mouse', for the subexpression the mouse hovers
+over in the sections above the Hovered term section, that is, the
+tactic state.  The section is shown where the info view's sources include
+`lean-subexpr', see `nael-infoview-sources-alist'."
+  :type '(set (const :tag "Point" point) (const :tag "Mouse" mouse))
+  :group 'nael-infoview-lean)
+
+(defvar-local nael-infoview-lean--selected nil
+  "In a view, the selected subexpression: (INFO . RESULT), or nil.
+INFO is its `SubexprInfo', RESULT the `nael-rpc-result' holding it.")
+
+(defun nael-infoview-lean-select-subexpr (pos)
+  "Select the subexpression at POS of the current view, if any.
+The Hovered term section is then queried about it; selecting the
+selected subexpression again does nothing."
+  (when-let* ((view nael-infoview--view)
+              (info (nael-infoview-lean-subexpr-at pos))
+              (result (get-text-property pos 'nael-infoview-lean-result))
+              ((not (eq info (car nael-infoview-lean--selected)))))
+    (setq nael-infoview-lean--selected (cons info result))
+    (nael-infoview-refresh-view-source view 'lean-subexpr)))
+
+(defun nael-infoview-lean--select-at-point ()
+  "Select the subexpression at point, per `nael-infoview-lean-select-subexpr-by'."
+  (when (memq 'point nael-infoview-lean-select-subexpr-by)
+    (nael-infoview-lean-select-subexpr (point))))
+
+(defun nael-infoview-lean--subexpr-help-echo (window _object pos)
+  "Select the subexpression the mouse hovers over in WINDOW, at POS.
+This is the `help-echo' of tagged text, which Emacs calls as the mouse
+moves; it shows no help.  The selection, and the highlighting of the
+subexpression, are done from a timer, not from redisplay."
+  (when-let* (((memq 'mouse nael-infoview-lean-select-subexpr-by))
+              ((window-live-p window))
+              ((integer-or-marker-p pos))
+              (buffer (window-buffer window))
+              ((with-current-buffer buffer
+                 (and nael-infoview--view
+                      (<= (point-min) pos) (< pos (point-max))
+                      (nael-infoview-lean--above-subexpr-section-p pos)
+                      (not (eq (nael-infoview-lean-subexpr-at pos)
+                               (car nael-infoview-lean--selected)))))))
+    (run-with-timer 0 nil
+                    (lambda ()
+                      (when (buffer-live-p buffer)
+                        (with-current-buffer buffer
+                          (when (< pos (point-max))
+                            (nael-infoview-lean--highlight-at pos)
+                            (nael-infoview-lean-select-subexpr pos)))))))
+  nil)
+
+(defun nael-infoview-lean--above-subexpr-section-p (pos)
+  "Return non-nil if POS is in a section placed above the Hovered term one.
+Only those are selected by the mouse: the text of a section below moves
+whenever the Hovered term section appears or changes size, and would
+slide another term under the mouse, selecting it in turn."
+  (when-let* ((name (get-text-property pos 'nael-infoview-section))
+              (source (gethash name nael-infoview--sources)))
+    (< (nael-infoview-source-order source)
+       (nael-infoview-source-order (nael-infoview--source 'lean-subexpr)))))
+
+(defun nael-infoview-lean--relocated (view)
+  "Drop the selection of VIEW, which moved; meant for a hook."
+  (with-current-buffer (nael-infoview--view-buffer view)
+    (setq nael-infoview-lean--selected nil)))
+
+(add-hook 'nael-infoview-relocate-functions #'nael-infoview-lean--relocated)
+
+(defun nael-infoview-lean--request-subexpr (done)
+  "Ask about the subexpression selected in the view being queried.
+Call DONE with the `nael-rpc-result' of `infoToInteractive', or at
+once with nil if nothing is selected or its references are gone."
+  (let* ((view nael-infoview-request-view)
+         (selected (and (nael-infoview--live-p view)
+                        (buffer-local-value 'nael-infoview-lean--selected
+                                            (nael-infoview--view-buffer
+                                             view)))))
+    (if (not (and selected (nael-rpc-result-live-p (cdr selected))))
+        (progn (funcall done 'ok nil) nil)
+      (nael-rpc-call-at (cdr selected)
+                        "Lean.Widget.InteractiveDiagnostics.infoToInteractive"
+                        (plist-get (car selected) :info) done))))
+
+(defun nael-infoview-lean--render-subexpr (result)
+  "Render RESULT, from `infoToInteractive', or return nil."
+  (when result
+    (nael-infoview-lean-format-info-popup (nael-rpc-result-value result))))
 
 (add-hook 'nael-infoview-view-mode-hook #'nael-infoview-lean--view-setup)
 
@@ -1098,6 +1470,17 @@ METHOD takes the TextDocumentPositionParams of point as parameters."
                        "none here"))
    :empty-policy 'keep-dimmed)
   (nael-infoview-define-source
+   'lean-subexpr
+   :title "Hovered term"
+   :order 15
+   :delay 0.1
+   :request #'nael-infoview-lean--request-subexpr
+   :render #'nael-infoview-lean--render-subexpr
+   :key (lambda (result) (and result (nael-infoview-lean--key result)))
+   :release (lambda (result) (when result (nael-rpc-dispose result)))
+   :retain (lambda (result) (when result (nael-rpc-retain result)))
+   :empty-policy 'hide)
+  (nael-infoview-define-source
    'lean-term-goal
    :title "Expected type"
    :order 20
@@ -1131,19 +1514,59 @@ METHOD takes the TextDocumentPositionParams of point as parameters."
    :render #'nael-infoview-lean--render-hover
    ;; The same documentation, say at another occurrence of a name, is
    ;; not rendered again.
-   :key (lambda (hover) (and (listp hover) (plist-get hover :contents)))
+   :key #'nael-infoview-lean--hover-key
    :empty-policy 'hide))
 
 (defun nael-infoview-lean--request-hover (done)
   "Request the hover information at point, then call DONE.
-Without `nael-infoview-lean-hover', or if the server does not offer
-hover (or the client ignores it, see `eglot-ignored-server-capabilities'),
-answer at once with nothing, which hides the section."
-  (if (and nael-infoview-lean-hover
-           (nael-rpc-lsp-supports-p "textDocument/hover"))
-      (nael-rpc-lsp-request "textDocument/hover" #'identity done)
-    (funcall done 'ok nil)
-    nil))
+With `nael-infoview-lean-hover-definition', the definition at point is
+requested along with it.  DONE gets (:hover HOVER :definition
+DEFINITION) once both have answered; a failure of the definition
+request only leaves DEFINITION nil.  Without `nael-infoview-lean-hover',
+or if the server does not offer hover (or the client ignores it, see
+`eglot-ignored-server-capabilities'), answer at once with nothing,
+which hides the section."
+  (if (not (and nael-infoview-lean-hover
+                (nael-rpc-lsp-supports-p "textDocument/hover")))
+      (progn (funcall done 'ok nil) nil)
+    (let ((hover 'pending)
+          (definition
+           (if (and nael-infoview-lean-hover-definition
+                    (nael-rpc-lsp-supports-p "textDocument/definition"))
+               'pending
+             nil))
+          (finished nil)
+          (cancel-hover nil)
+          (cancel-definition nil))
+      (cl-labels ((finish (status payload)
+                    (unless finished
+                      (setq finished t)
+                      (funcall done status payload)))
+                  (cancel ()
+                    (setq finished t)
+                    (dolist (cancel (list cancel-hover cancel-definition))
+                      (when cancel (ignore-errors (funcall cancel)))))
+                  (check ()
+                    (unless (or (eq hover 'pending) (eq definition 'pending))
+                      (finish 'ok (list :hover hover
+                                        :definition definition)))))
+        (setq cancel-hover
+              (nael-rpc-lsp-request
+               "textDocument/hover" #'identity
+               (lambda (status payload)
+                 (if (eq status 'ok)
+                     (progn (setq hover payload) (check))
+                   (when cancel-definition
+                     (ignore-errors (funcall cancel-definition)))
+                   (finish status payload)))))
+        (when (and (eq definition 'pending) (not finished))
+          (setq cancel-definition
+                (nael-rpc-lsp-request
+                 "textDocument/definition" #'identity
+                 (lambda (status payload)
+                   (setq definition (and (eq status 'ok) payload))
+                   (check)))))
+        #'cancel))))
 
 (defun nael-infoview-lean--line-range (position-params)
   "Return the parameters of `getInteractiveDiagnostics' for a line.

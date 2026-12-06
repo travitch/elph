@@ -60,6 +60,7 @@
 
 (require 'cl-lib)
 (require 'subr-x)
+(require 'url-util)
 
 (defgroup nael-rpc nil
   "Lean's remote procedure calls over LSP."
@@ -608,6 +609,21 @@ called; that function also asks the server to cancel the request."
             (ignore-errors (funcall inner)))))
     (funcall done 'error "no language server")
     nil))
+
+(defun nael-rpc-uri-to-file (uri)
+  "Return the file name of URI, a `file:' URI from the server, or nil.
+Percent escapes are decoded as UTF-8; the slash before a Windows
+drive letter is dropped."
+  (when (and (stringp uri) (string-prefix-p "file://" uri))
+    (let* ((path (substring uri (length "file://")))
+           ;; Skip the authority, usually empty.
+           (path (if (string-match "\\`[^/]*\\(/.*\\)\\'" path)
+                     (match-string 1 path)
+                   path))
+           (path (decode-coding-string (url-unhex-string path) 'utf-8)))
+      (if (string-match-p "\\`/[A-Za-z]:" path)
+          (substring path 1)
+        path))))
 
 ;;;; Restarting a file
 

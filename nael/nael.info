@@ -146,6 +146,20 @@ Language Server Protocol (LSP):
      ‘u’ makes a pinned view follow point again, ‘RET’ jumps to the
      view's location, ‘g’ re-queries the language server and ‘q’ closes
      the window.
+   • On an expression of a goal, an expected type or a message, ‘i’
+     (‘nael-infoview-lean-describe-subexpr’) describes the highlighted
+     subexpression — the term with its implicit arguments, its type and
+     the docstring of its head constant — in the echo area, or in the
+     buffer ‘*nael-subexpr*’ if it does not fit, as hovering over a
+     subterm does in VS Code.  ‘M-.’ (‘nael-infoview-lean-goto-subexpr’)
+     visits its definition, ‘C-u M-.’ that of its type; ‘M-,’
+     (‘xref-go-back’) returns to the view's location.
+   • The _Hovered term_ section, right after the tactic state, describes
+     the same way the term the mouse hovers over in the tactic state, or
+     the term at point after a command in the view (in any section); it
+     keeps showing the last one while point or the mouse is elsewhere,
+     so that you can read it, and disappears when the view moves to
+     another location.
    • Content that no longer describes the location — while Lean is still
      answering, or where there is no tactic state — stays in place,
      dimmed, instead of disappearing.
@@ -165,7 +179,11 @@ Language Server Protocol (LSP):
      ‘nael-mode’.  While the following view is visible, ElDoc does not
      show hover in the echo area; while it is hidden, ElDoc shows hover
      as before.  Pinned views show the hover at their own location and
-     do not keep it out of the echo area.
+     do not keep it out of the echo area.  The section ends with
+     ‘Defined at FILE:LINE’, where the name at point is defined
+     (‘textDocument/definition’), also for declarations of the current
+     file and local variables, which Lean's hover does not locate; ‘RET’
+     or a click there visits it.
    • Traces (‘set_option trace.… true’) show as headings such as ‘▶
      [Meta.synthInstance] ✅️ Inhabited Nat’.  ‘TAB’, ‘RET’ or a click on
      a heading expands or collapses it in place; children that Lean has
@@ -481,7 +499,12 @@ which Lean breaks lines is the server's option ‘format.width’.
 
    ‘nael-infoview-lean-hover’, ‘t’ by default, shows the Hover section;
 set it to ‘nil’ to have no Hover section and hover always in the echo
-area.  ‘nael-infoview-lean-hover-markdown-mode’ chooses the mode that
+area.  ‘nael-infoview-lean-hover-definition’, ‘t’ by default, adds where
+the name at point is defined to the section; set it to ‘nil’ to save the
+request.  ‘nael-infoview-lean-select-subexpr-by’ chooses what selects
+the term of the Hovered term section: ‘(point mouse)’ by default; remove
+‘lean-subexpr’ from ‘nael-infoview-sources-alist’ to do without the
+section.  ‘nael-infoview-lean-hover-markdown-mode’ chooses the mode that
 renders the section's markdown: ‘auto’ (the default) prefers
 ‘markdown-ts-view-mode’, which is built into Emacs 31 but needs the
 ‘markdown’ and ‘markdown-inline’ tree-sitter grammars, then
@@ -800,6 +823,15 @@ File: nael.info,  Node: Unreleased,  Next: Version 090 from 2026-10-07,  Up: Cha
      information at point (‘textDocument/hover’); while the info view is
      visible, ElDoc leaves hover out of the echo area.  See
      ‘nael-infoview-lean-hover’.
+   • New: The Hover section ends with where the name at point is
+     defined, a link to it.  In an info view, ‘i’ describes the
+     subexpression at point of a goal, expected type or message, with
+     its type and docstring
+     (‘Lean.Widget.InteractiveDiagnostics.infoToInteractive’), and ‘M-.’
+     visits its definition (‘Lean.Widget.getGoToLocation’).
+   • New: A _Hovered term_ section in the info view describes the term
+     of the tactic state that the mouse hovers over, or the term at
+     point in the view.
    • New key bindings in ‘nael-mode-map’: ‘C-c C-p’
      (‘nael-infoview-pin’), ‘C-c M-p’ (‘nael-infoview-pin-copy’) and
      ‘C-c C-v’ (‘nael-infoview-display’).
@@ -961,31 +993,31 @@ Tag Table:
 Node: Top192
 Node: Get Started3444
 Node: Usage4040
-Node: Configuration12785
-Node: Grammar13734
-Node: Highlighting14870
-Node: Semantic highlighting15773
-Node: Indentation19211
-Node: Info view19994
-Node: Elaboration progress24287
-Node: Restarting files25836
-Node: Abbreviations27699
-Node: Installation28395
-Node: Installation from Melpa28995
-Node: Installation from Sources30031
-Node: Manual Installation30439
-Node: Installation via package-vc31375
-Ref: Installation via package-vc-selected-packages32048
-Ref: Installation via use-package vc33145
-Node: Changelog33963
-Node: Unreleased34485
-Node: Version 090 from 2026-10-0738478
-Node: Version 082 from 2026-02-2240908
-Node: Version 080 from 2026-12-1641304
-Node: Version 070 from 2025-12-1541949
-Node: Version 062 from 2025-11-3042548
-Node: Version 060 from 2025-11-3042901
-Node: License and Maintenance43999
+Node: Configuration14019
+Node: Grammar14968
+Node: Highlighting16104
+Node: Semantic highlighting17007
+Node: Indentation20445
+Node: Info view21228
+Node: Elaboration progress25909
+Node: Restarting files27458
+Node: Abbreviations29321
+Node: Installation30017
+Node: Installation from Melpa30617
+Node: Installation from Sources31653
+Node: Manual Installation32061
+Node: Installation via package-vc32997
+Ref: Installation via package-vc-selected-packages33670
+Ref: Installation via use-package vc34767
+Node: Changelog35585
+Node: Unreleased36107
+Node: Version 090 from 2026-10-0740643
+Node: Version 082 from 2026-02-2243073
+Node: Version 080 from 2026-12-1643469
+Node: Version 070 from 2025-12-1544114
+Node: Version 062 from 2025-11-3044713
+Node: Version 060 from 2025-11-3045066
+Node: License and Maintenance46164
 
 End Tag Table
 
