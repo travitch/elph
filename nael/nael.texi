@@ -27,7 +27,7 @@ WARNING: This repository is a fork of the [upstream Nael](@uref{https://codeberg
 
 Nael is a set of packages that extend @uref{https://www.gnu.org/software/emacs/, GNU Emacs} for the @uref{https://lean-lang.org, Lean} language.  It is a radically refactored fork of @uref{https://github.com/leanprover-community/lean4-mode, Lean4-Mode} with focus on simplicity@comma{} modularity and integration into Emacs' core.
 
-The @code{nael} package defines the major mode.  Syntax highlighting@comma{} indentation@comma{} navigation and Imenu are driven by @uref{https://www.gnu.org/software/emacs/manual/html_node/elisp/Parsing-Program-Source.html, Emacs' built-in tree-sitter support}@comma{} using the @uref{https://github.com/Julian/tree-sitter-lean, tree-sitter-lean} grammar@comma{} which Nael offers to install for you.  It also introduces simple and two-sided abbreviations per @uref{https://www.gnu.org/software/emacs/manual/html_node/emacs/Abbrevs.html, Abbrev} and @uref{https://www.gnu.org/software/emacs/manual/html_node/autotype/, Skeleton} respectively.  It teaches Emacs' built-in @uref{https://microsoft.github.io/language-server-protocol/ Language Server Protocol, LSP} client @uref{https://www.gnu.org/software/emacs/manual/html_node/eglot/, Eglot} about @uref{https://github.com/leanprover/lean4/blob/master/src/Lean/Data/Lsp/Extra.lean, Lean-specific LSP-extensions} and displays that information — the tactic state and the expected type at point — in an info view of its own@comma{} similar to the “@uref{https://github.com/leanprover/vscode-lean4/blob/master/vscode-lean4/manual/manual.md#infoview, info view}” in @uref{https://marketplace.visualstudio.com/items?itemName=leanprover.lean4, vscode-lean} that many are familiar with@comma{} including pinning a goal while you look elsewhere.  (Alternatively@comma{} @uref{https://www.gnu.org/software/emacs/manual/html_node/emacs/Programming-Language-Doc.html, ElDoc} can display it.)  Similarly@comma{} the separate package @code{nael-lsp} may be installed when @uref{https://github.com/emacs-lsp/lsp-mode, lsp-mode} is preferred as LSP client.
+The @code{nael} package defines the major mode.  Syntax highlighting@comma{} indentation@comma{} navigation and Imenu are driven by @uref{https://www.gnu.org/software/emacs/manual/html_node/elisp/Parsing-Program-Source.html, Emacs' built-in tree-sitter support}@comma{} using the @uref{https://github.com/Julian/tree-sitter-lean, tree-sitter-lean} grammar@comma{} which Nael offers to install for you.  It also defines an @uref{https://www.gnu.org/software/emacs/manual/html_node/emacs/Input-Methods.html, input method} for typing Unicode symbols with the abbreviations of the official Lean plugins@comma{} like @samp{\alpha} for @samp{α}.  It teaches Emacs' built-in @uref{https://microsoft.github.io/language-server-protocol/ Language Server Protocol, LSP} client @uref{https://www.gnu.org/software/emacs/manual/html_node/eglot/, Eglot} about @uref{https://github.com/leanprover/lean4/blob/master/src/Lean/Data/Lsp/Extra.lean, Lean-specific LSP-extensions} and displays that information — the tactic state and the expected type at point — in an info view of its own@comma{} similar to the “@uref{https://github.com/leanprover/vscode-lean4/blob/master/vscode-lean4/manual/manual.md#infoview, info view}” in @uref{https://marketplace.visualstudio.com/items?itemName=leanprover.lean4, vscode-lean} that many are familiar with@comma{} including pinning a goal while you look elsewhere.  (Alternatively@comma{} @uref{https://www.gnu.org/software/emacs/manual/html_node/emacs/Programming-Language-Doc.html, ElDoc} can display it.)  Similarly@comma{} the separate package @code{nael-lsp} may be installed when @uref{https://github.com/emacs-lsp/lsp-mode, lsp-mode} is preferred as LSP client.
 
 @end ifnottex
 
@@ -51,7 +51,7 @@ Configuration
 * Info view::
 * Elaboration progress::
 * Restarting files::
-* Abbreviations::
+* Input method::
 
 Installation
 
@@ -146,15 +146,17 @@ Only the buffer you are looking at is restarted right away: the one in the selec
 If the imports are still reported out of date right after an automatic restart — they cannot be built@comma{} say — Nael does not try again by itself: the mark stays@comma{} a message says so@comma{} and @samp{C-c C-r} restarts the file once you have fixed the problem.
 @end itemize
 
-Abbreviations:
+Unicode input:
 
 @itemize
 @item
-@samp{C-c C-a} (@code{abbrev-mode}) enables abbreviations.
+Type a backslash and an abbreviation to insert a symbol: @samp{\alpha} or @samp{\a} inserts @samp{α}@comma{} @samp{\to} inserts @samp{→}.  An abbreviation is translated once the next character cannot continue it@comma{} and some@comma{} like @samp{\<>} for @samp{⟨⟩}@comma{} leave point between two sides.  @samp{\\} inserts a backslash.
 @item
-@samp{C-c C-k} (@code{nael-abbrev-help}) echoes abbreviations that expand to the character at point@comma{} or@comma{} if active@comma{} to the selected region.
+@samp{C-c C-a} or @samp{C-\} (@code{toggle-input-method}) turns the input method off and on.
 @item
-@samp{C-x '} (@code{expand-abbrev}) expands the abbreviation before point without any inserting any character.  (Usually@comma{} you'd insert a space or newline to expand.)
+@samp{C-c C-k} (@code{nael-input-help}) echoes the abbreviations that insert the character at point@comma{} or@comma{} if active@comma{} the selected region.
+@item
+@samp{C-h C-\} (@code{describe-input-method}) lists every abbreviation@comma{} and @samp{C-u C-x =} (@code{describe-char}) also tells how to type the character at point.  While typing an abbreviation@comma{} @samp{TAB} lists its completions.
 @end itemize
 
 Build:
@@ -210,10 +212,9 @@ As an exception@comma{} Emacs customization groups cannot include keymaps.  You 
 (keymap-set nael-mode-map "C-c ." #'highlight-symbol-at-point)
 @end lisp
 
-To automatically enable features (e.g. abbreviations@comma{} Eglot or lsp-mode) when Nael is started@comma{} customize @code{nael-mode-hook} as follows:
+To automatically enable features (e.g. Eglot or lsp-mode) when Nael is started@comma{} customize @code{nael-mode-hook} as follows:
 
 @lisp
-(add-hook 'nael-mode-hook #'abbrev-mode)
 (add-hook 'nael-mode-hook #'eglot-ensure)
 @end lisp
 
@@ -225,7 +226,7 @@ To automatically enable features (e.g. abbreviations@comma{} Eglot or lsp-mode) 
 * Info view::
 * Elaboration progress::
 * Restarting files::
-* Abbreviations::
+* Input method::
 @end menu
 
 @node Grammar
@@ -233,7 +234,7 @@ To automatically enable features (e.g. abbreviations@comma{} Eglot or lsp-mode) 
 
 Nael needs the Lean tree-sitter grammar @uref{https://github.com/Julian/tree-sitter-lean, tree-sitter-lean}.  The recipe to build it from source is the @code{nael-grammar-recipe} option@comma{} which Nael appends to @code{treesit-language-source-alist}; an entry for @code{lean} that you have added there yourself takes precedence.  The recipe pins a revision on purpose@comma{} because tree-sitter grammars rename and restructure nodes between releases@comma{} which would silently leave highlighting and indentation doing nothing.
 
-Nael offers to install the grammar when you first visit a Lean file.  You can also install it yourself at any time with @samp{M-x treesit-install-language-grammar RET lean RET}@comma{} and check an existing installation by evaluating @samp{(treesit-ready-p 'lean)}.  Either way@comma{} Git and a C compiler need to be available@comma{} and the resulting shared library lands in @samp{~/.emacs.d/tree-sitter/}.  The rest of Nael — abbreviations@comma{} LSP@comma{} compilation — works without the grammar@comma{} so a Lean buffer stays usable if the installation fails.
+Nael offers to install the grammar when you first visit a Lean file.  You can also install it yourself at any time with @samp{M-x treesit-install-language-grammar RET lean RET}@comma{} and check an existing installation by evaluating @samp{(treesit-ready-p 'lean)}.  Either way@comma{} Git and a C compiler need to be available@comma{} and the resulting shared library lands in @samp{~/.emacs.d/tree-sitter/}.  The rest of Nael — Unicode input@comma{} LSP@comma{} compilation — works without the grammar@comma{} so a Lean buffer stays usable if the installation fails.
 
 @node Highlighting
 @section Highlighting
@@ -353,10 +354,14 @@ When a file that a buffer imports changes@comma{} the Lean server publishes the 
 
 The mode-line indicator is the variable @code{nael-restart-mode-line-string}@comma{} which Nael adds to @code{mode-line-misc-info} next to the progress indicator@comma{} with the face @code{nael-restart-mode-line}.
 
-@node Abbreviations
-@section Abbreviations
+@node Input method
+@section Input method
 
-Nael's Abbrev tables use the @samp{:regexp} property which is @uref{https://github.com/minad/cape/discussions/158#discussioncomment-14687758, incompatible} with @uref{https://github.com/company-mode/company-mode, Company}'s @code{company-abbrev} and @uref{https://github.com/minad/cape, Cape}'s @code{cape-abbrev}.  Instead@comma{} Nael supports completion-at-point natively via @code{nael-abbrev-capf}.  This CAPF is buffer-locally added to @code{completion-at-point-functions} whenever Abbrev mode is enabled inside Nael.  To ditch this feature@comma{} set the @code{nael-abbrev-capf} variable to @samp{nil}.
+Nael's input method is called @samp{Nael} and built on Emacs' Quail.  @code{nael-mode} makes it the buffer's default input method and activates it.  Set @code{nael-input-method-activate} to @samp{nil} to start with it off and turn it on with @samp{C-\} when needed@comma{} or set @code{nael-input-method} to another input method@comma{} or to @samp{nil} to leave input methods alone.  Elsewhere@comma{} e.g. in a comment buffer or the minibuffer@comma{} type @samp{C-u C-\ Nael RET}.
+
+If the optional dependency @uref{https://github.com/minad/cape, Cape} is installed@comma{} Nael also completes the abbreviations at point: @code{nael-mode} adds @code{cape-nael}@comma{} which Cape derives from the input method as it derives @code{cape-tex} from @samp{TeX}@comma{} to @code{completion-at-point-functions}@comma{} ahead of Eglot's.  Typing @samp{\al} and @samp{M-TAB} (@code{completion-at-point})@comma{} or letting a completion UI like @uref{https://github.com/minad/corfu, Corfu} pop up@comma{} offers @samp{\alpha} and the other abbreviations that start with @samp{\al}@comma{} annotated with their symbols; choosing one inserts its symbol@comma{} with point between the sides of a pair like @samp{⟨⟩}.  @code{cape-nael} is also a command@comma{} to bind to a key.  This is most useful with the input method turned off@comma{} since the input method translates abbreviations while they are typed.  Set @code{nael-input-capf} to @samp{nil} to do without.
+
+The abbreviations come from the official Lean plugin for VS Code@comma{} which is a Git submodule of Nael's repository; @samp{./build.el input-method} generates @samp{nael/nael-input-rules.el} from it.
 
 @node Installation
 @chapter Installation
@@ -364,6 +369,8 @@ Nael's Abbrev tables use the @samp{:regexp} property which is @uref{https://gith
 Nael requires Emacs version 31.1 or newer@comma{} built with tree-sitter support@comma{} which is the default since Emacs 29.  Evaluate @samp{(treesit-available-p)} to make sure.  Nael also needs the Lean tree-sitter grammar; see the @emph{Grammar} section of the @emph{Configuration} chapter above.
 
 Nael's LSP-based features (via Eglot or lsp-mode)@comma{} require Lean version 4 to be @uref{https://lean-lang.org/install/manual/, installed}.
+
+Optionally@comma{} if @uref{https://github.com/minad/cape, Cape} is installed@comma{} Nael uses it to complete the abbreviations of its input method at point; see the @emph{Input method} section of the @emph{Configuration} chapter.  Nael does not depend on Cape otherwise@comma{} and works the same without it.
 
 @menu
 * Installation from Melpa::
@@ -493,6 +500,8 @@ Since version 30 from 2025@comma{} Emacs' popular @code{use-package} macro suppo
 @itemize
 @item
 Nael now requires Emacs version 31.1 (instead of 30.1).
+@item
+Changed: Unicode symbols are typed with the input method @samp{Nael}@comma{} built on Quail@comma{} which replaces the Abbrev tables and Skeletons of @code{nael-abbrev} and @code{nael-skeleton}.  It is active in Nael buffers by default; see @code{nael-input-method} and @code{nael-input-method-activate}.  Abbreviations translate as they are typed@comma{} without a space or newline after them@comma{} @samp{\\} inserts a backslash@comma{} and Emacs' help for input methods (@samp{C-h C-\}@comma{} @samp{C-u C-x =}) lists them.  @samp{C-c C-a} now toggles the input method@comma{} @samp{C-c C-k} is now @code{nael-input-help}@comma{} and @code{nael-abbrev-capf} is replaced by @code{cape-nael}@comma{} which Nael derives with the optional dependency Cape if it is installed; see @code{nael-input-capf}.
 @item
 New: @code{hs-minor-mode} folds the proofs of theorems@comma{} with the help of the Lean server's document symbols (@samp{textDocument/documentSymbol}) once it has elaborated the file; see @code{nael-fold-hideshow}.
 @item

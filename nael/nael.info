@@ -30,12 +30,11 @@ indentation, navigation and Imenu are driven by Emacs' built-in
 tree-sitter support
 (https://www.gnu.org/software/emacs/manual/html_node/elisp/Parsing-Program-Source.html),
 using the tree-sitter-lean (https://github.com/Julian/tree-sitter-lean)
-grammar, which Nael offers to install for you.  It also introduces
-simple and two-sided abbreviations per Abbrev
-(https://www.gnu.org/software/emacs/manual/html_node/emacs/Abbrevs.html)
-and Skeleton
-(https://www.gnu.org/software/emacs/manual/html_node/autotype/)
-respectively.  It teaches Emacs' built-in LSP
+grammar, which Nael offers to install for you.  It also defines an input
+method
+(https://www.gnu.org/software/emacs/manual/html_node/emacs/Input-Methods.html)
+for typing Unicode symbols with the abbreviations of the official Lean
+plugins, like ‘\alpha’ for ‘α’.  It teaches Emacs' built-in LSP
 (https://microsoft.github.io/language-server-protocol/ Language Server
 Protocol) client Eglot
 (https://www.gnu.org/software/emacs/manual/html_node/eglot/) about
@@ -73,7 +72,7 @@ Configuration
 * Info view::
 * Elaboration progress::
 * Restarting files::
-* Abbreviations::
+* Input method::
 
 Installation
 
@@ -230,14 +229,21 @@ Language Server Protocol (LSP):
      again by itself: the mark stays, a message says so, and ‘C-c C-r’
      restarts the file once you have fixed the problem.
 
-   Abbreviations:
+   Unicode input:
 
-   • ‘C-c C-a’ (‘abbrev-mode’) enables abbreviations.
-   • ‘C-c C-k’ (‘nael-abbrev-help’) echoes abbreviations that expand to
-     the character at point, or, if active, to the selected region.
-   • ‘C-x '’ (‘expand-abbrev’) expands the abbreviation before point
-     without any inserting any character.  (Usually, you'd insert a
-     space or newline to expand.)
+   • Type a backslash and an abbreviation to insert a symbol: ‘\alpha’
+     or ‘\a’ inserts ‘α’, ‘\to’ inserts ‘→’.  An abbreviation is
+     translated once the next character cannot continue it, and some,
+     like ‘\<>’ for ‘⟨⟩’, leave point between two sides.  ‘\\’ inserts a
+     backslash.
+   • ‘C-c C-a’ or ‘C-\’ (‘toggle-input-method’) turns the input method
+     off and on.
+   • ‘C-c C-k’ (‘nael-input-help’) echoes the abbreviations that insert
+     the character at point, or, if active, the selected region.
+   • ‘C-h C-\’ (‘describe-input-method’) lists every abbreviation, and
+     ‘C-u C-x =’ (‘describe-char’) also tells how to type the character
+     at point.  While typing an abbreviation, ‘TAB’ lists its
+     completions.
 
    Build:
 
@@ -305,10 +311,9 @@ You can bind custom keys in ‘nael-mode-map’ like this:
 
      (keymap-set nael-mode-map "C-c ." #'highlight-symbol-at-point)
 
-   To automatically enable features (e.g.  abbreviations, Eglot or
-lsp-mode) when Nael is started, customize ‘nael-mode-hook’ as follows:
+   To automatically enable features (e.g.  Eglot or lsp-mode) when Nael
+is started, customize ‘nael-mode-hook’ as follows:
 
-     (add-hook 'nael-mode-hook #'abbrev-mode)
      (add-hook 'nael-mode-hook #'eglot-ensure)
 
 * Menu:
@@ -320,7 +325,7 @@ lsp-mode) when Nael is started, customize ‘nael-mode-hook’ as follows:
 * Info view::
 * Elaboration progress::
 * Restarting files::
-* Abbreviations::
+* Input method::
 
 
 File: nael.info,  Node: Grammar,  Next: Highlighting,  Up: Configuration
@@ -342,7 +347,7 @@ You can also install it yourself at any time with ‘M-x
 treesit-install-language-grammar RET lean RET’, and check an existing
 installation by evaluating ‘(treesit-ready-p 'lean)’.  Either way, Git
 and a C compiler need to be available, and the resulting shared library
-lands in ‘~/.emacs.d/tree-sitter/’.  The rest of Nael — abbreviations,
+lands in ‘~/.emacs.d/tree-sitter/’.  The rest of Nael — Unicode input,
 LSP, compilation — works without the grammar, so a Lean buffer stays
 usable if the installation fails.
 
@@ -569,7 +574,7 @@ before displaying the latest report, so that a burst of reports is
 displayed only once.
 
 
-File: nael.info,  Node: Restarting files,  Next: Abbreviations,  Prev: Elaboration progress,  Up: Configuration
+File: nael.info,  Node: Restarting files,  Next: Input method,  Prev: Elaboration progress,  Up: Configuration
 
 3.7 Restarting files
 ====================
@@ -605,20 +610,34 @@ and Nael does not restart the buffer by itself again until you do with
 ‘nael-restart-mode-line’.
 
 
-File: nael.info,  Node: Abbreviations,  Prev: Restarting files,  Up: Configuration
+File: nael.info,  Node: Input method,  Prev: Restarting files,  Up: Configuration
 
-3.8 Abbreviations
-=================
+3.8 Input method
+================
 
-Nael's Abbrev tables use the ‘:regexp’ property which is incompatible
-(https://github.com/minad/cape/discussions/158#discussioncomment-14687758)
-with Company (https://github.com/company-mode/company-mode)'s
-‘company-abbrev’ and Cape (https://github.com/minad/cape)'s
-‘cape-abbrev’.  Instead, Nael supports completion-at-point natively via
-‘nael-abbrev-capf’.  This CAPF is buffer-locally added to
-‘completion-at-point-functions’ whenever Abbrev mode is enabled inside
-Nael.  To ditch this feature, set the ‘nael-abbrev-capf’ variable to
-‘nil’.
+Nael's input method is called ‘Nael’ and built on Emacs' Quail.
+‘nael-mode’ makes it the buffer's default input method and activates it.
+Set ‘nael-input-method-activate’ to ‘nil’ to start with it off and turn
+it on with ‘C-\’ when needed, or set ‘nael-input-method’ to another
+input method, or to ‘nil’ to leave input methods alone.  Elsewhere, e.g.
+in a comment buffer or the minibuffer, type ‘C-u C-\ Nael RET’.
+
+   If the optional dependency Cape (https://github.com/minad/cape) is
+installed, Nael also completes the abbreviations at point: ‘nael-mode’
+adds ‘cape-nael’, which Cape derives from the input method as it derives
+‘cape-tex’ from ‘TeX’, to ‘completion-at-point-functions’, ahead of
+Eglot's.  Typing ‘\al’ and ‘M-TAB’ (‘completion-at-point’), or letting a
+completion UI like Corfu (https://github.com/minad/corfu) pop up, offers
+‘\alpha’ and the other abbreviations that start with ‘\al’, annotated
+with their symbols; choosing one inserts its symbol, with point between
+the sides of a pair like ‘⟨⟩’.  ‘cape-nael’ is also a command, to bind
+to a key.  This is most useful with the input method turned off, since
+the input method translates abbreviations while they are typed.  Set
+‘nael-input-capf’ to ‘nil’ to do without.
+
+   The abbreviations come from the official Lean plugin for VS Code,
+which is a Git submodule of Nael's repository; ‘./build.el input-method’
+generates ‘nael/nael-input-rules.el’ from it.
 
 
 File: nael.info,  Node: Installation,  Next: Changelog,  Prev: Configuration,  Up: Top
@@ -634,6 +653,11 @@ chapter above.
 
    Nael's LSP-based features (via Eglot or lsp-mode), require Lean
 version 4 to be installed (https://lean-lang.org/install/manual/).
+
+   Optionally, if Cape (https://github.com/minad/cape) is installed,
+Nael uses it to complete the abbreviations of its input method at point;
+see the _Input method_ section of the _Configuration_ chapter.  Nael
+does not depend on Cape otherwise, and works the same without it.
 
 * Menu:
 
@@ -795,6 +819,17 @@ File: nael.info,  Node: Unreleased,  Next: Version 090 from 2026-10-07,  Up: Cha
 ==============
 
    • Nael now requires Emacs version 31.1 (instead of 30.1).
+   • Changed: Unicode symbols are typed with the input method ‘Nael’,
+     built on Quail, which replaces the Abbrev tables and Skeletons of
+     ‘nael-abbrev’ and ‘nael-skeleton’.  It is active in Nael buffers by
+     default; see ‘nael-input-method’ and ‘nael-input-method-activate’.
+     Abbreviations translate as they are typed, without a space or
+     newline after them, ‘\\’ inserts a backslash, and Emacs' help for
+     input methods (‘C-h C-\’, ‘C-u C-x =’) lists them.  ‘C-c C-a’ now
+     toggles the input method, ‘C-c C-k’ is now ‘nael-input-help’, and
+     ‘nael-abbrev-capf’ is replaced by ‘cape-nael’, which Nael derives
+     with the optional dependency Cape if it is installed; see
+     ‘nael-input-capf’.
    • New: ‘hs-minor-mode’ folds the proofs of theorems, with the help of
      the Lean server's document symbols (‘textDocument/documentSymbol’)
      once it has elaborated the file; see ‘nael-fold-hideshow’.
@@ -991,33 +1026,33 @@ GPL-3.0.
 
 Tag Table:
 Node: Top192
-Node: Get Started3444
-Node: Usage4040
-Node: Configuration14019
-Node: Grammar14968
-Node: Highlighting16104
-Node: Semantic highlighting17007
-Node: Indentation20445
-Node: Info view21228
-Node: Elaboration progress25909
-Node: Restarting files27458
-Node: Abbreviations29321
-Node: Installation30017
-Node: Installation from Melpa30617
-Node: Installation from Sources31653
-Node: Manual Installation32061
-Node: Installation via package-vc32997
-Ref: Installation via package-vc-selected-packages33670
-Ref: Installation via use-package vc34767
-Node: Changelog35585
-Node: Unreleased36107
-Node: Version 090 from 2026-10-0740643
-Node: Version 082 from 2026-02-2243073
-Node: Version 080 from 2026-12-1643469
-Node: Version 070 from 2025-12-1544114
-Node: Version 062 from 2025-11-3044713
-Node: Version 060 from 2025-11-3045066
-Node: License and Maintenance46164
+Node: Get Started3437
+Node: Usage4033
+Node: Configuration14447
+Node: Grammar15334
+Node: Highlighting16470
+Node: Semantic highlighting17373
+Node: Indentation20811
+Node: Info view21594
+Node: Elaboration progress26275
+Node: Restarting files27824
+Node: Input method29686
+Node: Installation31334
+Node: Installation from Melpa32212
+Node: Installation from Sources33248
+Node: Manual Installation33656
+Node: Installation via package-vc34592
+Ref: Installation via package-vc-selected-packages35265
+Ref: Installation via use-package vc36362
+Node: Changelog37180
+Node: Unreleased37702
+Node: Version 090 from 2026-10-0743020
+Node: Version 082 from 2026-02-2245450
+Node: Version 080 from 2026-12-1645846
+Node: Version 070 from 2025-12-1546491
+Node: Version 062 from 2025-11-3047090
+Node: Version 060 from 2025-11-3047443
+Node: License and Maintenance48541
 
 End Tag Table
 

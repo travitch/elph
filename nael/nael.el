@@ -65,8 +65,6 @@
 (declare-function flymake-goto-next-error "flymake"
                   (&optional n filter interactive))
 (declare-function lsp "lsp-mode" (&optional arg))
-(declare-function nael-abbrev-configure "nael-abbrev" ())
-(declare-function nael-abbrev-help "nael-abbrev" (&optional beg end))
 (declare-function nael-eglot-configure-when-initialized "nael-eglot"
                   (_))
 (declare-function nael-eglot-configure-when-managed "nael-eglot" ())
@@ -80,6 +78,16 @@
 (autoload 'nael-restart-file "nael-restart" nil t)
 (autoload 'nael-loogle "nael-loogle" nil t)
 (autoload 'nael-fold-setup-hideshow "nael-fold")
+(autoload 'nael-input-help "nael-input" nil t)
+(autoload 'nael-input-cape-setup "nael-input")
+
+;; Registering the input method does not load `nael-input' yet:
+;; `quail-use-package' does, once the input method is activated.
+;;;###autoload
+(register-input-method
+ "Nael" "UTF-8" #'quail-use-package "∀"
+ "Unicode input for Lean, as in the official Lean plugins."
+ "nael-input")
 
 (defgroup nael nil
   "Major mode for Lean."
@@ -1046,36 +1054,56 @@ none."
 
 ;;;; Preparation:
 
-;; Our goal is to avoid loading `nael-abbrev' / `abbrev', `nael-eglot'
-;; / `eglot' and `nael-lsp' / `lsp', until the user calls one of their
-;; autoloaded commands.  We are lucky that `post-self-insert-hook' is
-;; strictly loaded and that `eglot-server-initialized-hook',
+;; Our goal is to avoid loading `nael-eglot' / `eglot' and `nael-lsp'
+;; / `lsp', until the user calls one of their autoloaded commands.  We
+;; are lucky that `eglot-server-initialized-hook',
 ;; `eglot-managed-mode-hook' as well as `lsp-managed-mode-hook' are
 ;; all initialized to nil, in usual Emacs manner.  Thus, it's fine to
 ;; call `add-hook' on them, even if they have not been defined as
 ;; variables yet.
 
-;; We could introduce a hook, with all of
-;; `nael-prepare-{abbrev,eglot,lsp}' being default members of it,
-;; which we could run in the beginning of the definition-body of
-;; `nael-mode'.  As mentioned, though, it's uncommon in Emacs to have
-;; hooks initialized with non-nil values and some common functions
-;; like `add-hook' rely on this practice.  Thus, we use boolean flags
-;; instead.
+;; We could introduce a hook, with all of `nael-prepare-{eglot,lsp}'
+;; being default members of it, which we could run in the beginning
+;; of the definition-body of `nael-mode'.  As mentioned, though, it's
+;; uncommon in Emacs to have hooks initialized with non-nil values and
+;; some common functions like `add-hook' rely on this practice.  Thus,
+;; we use boolean flags instead.
 
-(defcustom nael-prepare-abbrev t
-  "Whether `abbrev-mode' should be prepared for `nael-mode'."
+(defcustom nael-input-method "Nael"
+  "Input method of `nael-mode' buffers, or nil for none.
+
+`nael-mode' makes it the buffer's default input method, so that
+\\[toggle-input-method] toggles it, and activates it, unless
+`nael-input-method-activate' is nil.  The input method \"Nael\" (see
+`nael-input') lets you type \\alpha for α, for example."
+  :type '(choice (const :tag "None" nil) mule-input-method-string)
+  :group 'nael)
+
+(defcustom nael-input-method-activate t
+  "Whether `nael-mode' activates `nael-input-method'.
+If nil, \\[toggle-input-method] still activates it."
   :type 'boolean
   :group 'nael)
 
-(defun nael-prepare-abbrev ()
-  "Prepare `abbrev-mode' for `nael-mode'.
+(defcustom nael-input-capf t
+  "Whether `nael-mode' completes abbreviations at point with Cape.
 
-Expand symbol-including abbreviations when adequate character inserted."
+If non-nil and the optional dependency Cape is installed, `nael-mode'
+adds `cape-nael' to `completion-at-point-functions'.  It completes the
+abbreviations of the input method \"Nael\", like \\al before point,
+and inserts their translations.  See `nael-input-cape-setup'."
+  :type 'boolean
+  :group 'nael)
+
+(defun nael-prepare-input ()
+  "Prepare `nael-input-method' and `nael-input-capf' for `nael-mode'."
   (interactive)
-  (when nael-prepare-abbrev
-    (add-hook 'abbrev-mode-hook
-              #'nael-abbrev-configure nil 'local)))
+  (when nael-input-method
+    (setq-local default-input-method nael-input-method)
+    (when nael-input-method-activate
+      (activate-input-method nael-input-method)))
+  (when nael-input-capf
+    (nael-input-cape-setup)))
 
 (defcustom nael-prepare-eglot t
   "Whether `eglot' should be prepared for `nael-mode'."
@@ -1165,17 +1193,17 @@ and off when it stops.  ElDoc keeps showing everything else."
 
 (defcustom nael-mode-hook nil
   "Hook run when entering `nael-mode'."
-  :options '(abbrev-mode eglot-ensure imenu-add-menubar-index lsp
+  :options '(eglot-ensure imenu-add-menubar-index lsp
              nael-infoview-mode)
   :type 'hook
   :group 'nael)
 
 (defvar-keymap nael-mode-map
   "<remap> <display-local-help>" #'eldoc-doc-buffer
-  "C-c C-a" #'abbrev-mode
+  "C-c C-a" #'toggle-input-method
   "C-c C-c" #'project-compile
   "C-c C-e" #'eglot
-  "C-c C-k" #'nael-abbrev-help
+  "C-c C-k" #'nael-input-help
   "C-c C-l" #'nael-loogle
   "C-c C-p" #'nael-infoview-pin
   "C-c C-r" #'nael-restart-file
@@ -1190,7 +1218,7 @@ and off when it stops.  ElDoc keeps showing everything else."
 \\{nael-mode-map}"
   :syntax-table nael-mode-syntax-table
   ;; Preparations:
-  (nael-prepare-abbrev)
+  (nael-prepare-input)
   (nael-prepare-eglot)
   (nael-prepare-lsp)
   (nael-prepare-infoview)

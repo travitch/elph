@@ -206,7 +206,7 @@ Skip unless the Lean grammar is installed."
                     (list :legend nael-semantic-test-legend :full t)))
              (nael-semantic-delay 0.01)
              (nael-prepare-eglot nil) (nael-prepare-lsp nil)
-             (nael-prepare-infoview nil) (nael-prepare-abbrev nil)
+             (nael-prepare-infoview nil) (nael-input-method nil)
              (treesit-font-lock-level 3))
          (insert ,text)
          (nael-mode)
