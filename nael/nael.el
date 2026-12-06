@@ -28,7 +28,7 @@
 ;;         Yury G. Kudryashov <urkud@urkud.name>
 ;; Keywords: languages
 ;; Maintainer: Mekeor Melire <mekeor@posteo.de>
-;; Package-Requires: ((emacs "30.1"))
+;; Package-Requires: ((emacs "31.1"))
 ;; SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
 ;; URL: https://codeberg.org/mekeor/nael
 ;; Version: 0.9.0
@@ -78,11 +78,7 @@
 (declare-function nael-infoview-lean-when-managed "nael-infoview-lean" ())
 (autoload 'nael-semantic-fontify-region "nael-semantic")
 (autoload 'nael-restart-file "nael-restart" nil t)
-
-;; `treesit-ensure-installed' and `treesit-outline-predicate' were
-;; introduced in Emacs 31.  Both are used guardedly.
-(declare-function treesit-ensure-installed "treesit" (language))
-(defvar treesit-outline-predicate)
+(autoload 'nael-fold-setup-hideshow "nael-fold")
 
 (defgroup nael nil
   "Major mode for Lean."
@@ -139,13 +135,7 @@ since a probe that does not exercise a construct cannot report it.")
 
 Offer to install the grammar per `nael-grammar-recipe' if it is missing,
 and warn if the installed grammar is too old for Nael's queries."
-  (and (if (fboundp 'treesit-ensure-installed)
-           (treesit-ensure-installed 'lean)
-         ;; Emacs 30 has no `treesit-ensure-installed'.
-         (or (treesit-ready-p 'lean t)
-             (and (y-or-n-p "Install the Lean tree-sitter grammar? ")
-                  (progn (treesit-install-language-grammar 'lean)
-                         (treesit-ready-p 'lean t)))))
+  (and (treesit-ensure-installed 'lean)
        ;; `treesit-ready-p' also rejects buffers that are too large.
        (treesit-ready-p 'lean)
        (or (treesit-query-valid-p 'lean nael--grammar-probe)
@@ -1263,16 +1253,17 @@ and off when it stops.  ElDoc keeps showing everything else."
     (setq-local treesit-simple-imenu-settings
                 nael--imenu-settings)
     ;; Outline:
-    (when (boundp 'treesit-outline-predicate)
-      (setq-local treesit-outline-predicate
-                  #'nael-outline-p))
+    (setq-local treesit-outline-predicate
+                #'nael-outline-p)
     (treesit-major-mode-setup)
     ;; Fontify with tree-sitter as set up above, except where the Lean
     ;; server's semantic highlighting takes over; see `nael-semantic'.
     (setq-local font-lock-defaults
                 '( nil nil nil nil
                    (font-lock-fontify-syntactically-function
-                    . nael-semantic-fontify-region)))))
+                    . nael-semantic-fontify-region)))
+    ;; Hideshow folds the bodies of theorems; see `nael-fold'.
+    (add-hook 'hs-minor-mode-hook #'nael-fold-setup-hideshow nil t)))
 
 ;; Lean language specification requires UTF-8 encoding.
 (modify-coding-system-alist 'file "\\.lean\\'" 'utf-8)
@@ -1284,8 +1275,7 @@ and off when it stops.  ElDoc keeps showing everything else."
              (cons "\\.lean\\'" 'nael-mode))
 
 ;;;###autoload
-(when (fboundp 'derived-mode-add-parents)
-  (derived-mode-add-parents 'nael-mode '(lean-ts-mode)))
+(derived-mode-add-parents 'nael-mode '(lean-ts-mode))
 
 (add-to-list 'project-vc-extra-root-markers
              "lakefile.lean")

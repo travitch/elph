@@ -248,6 +248,7 @@ yet once it has."
 
 (defconst nael-eglot--method-capabilities
   '(("textDocument/hover" . :hoverProvider)
+    ("textDocument/documentSymbol" . :documentSymbolProvider)
     ("textDocument/semanticTokens/full" . :semanticTokensProvider))
   "Alist mapping LSP request methods to the server capability they need.")
 

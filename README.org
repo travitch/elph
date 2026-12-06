@@ -28,18 +28,21 @@ When you open a Lean file for the first time, Nael offers to install the Lean tr
 Language Server Protocol (LSP):
 
 - =C-c C-e= (~eglot~) starts Eglot, the LSP client.
-- =C-h .= (~eldoc-doc-buffer~) displays the ElDoc documentation buffer: hover documentation and signatures at point, and also the tactic state and expected type if the info view is disabled (see below).
+- =C-h .= (~eldoc-doc-buffer~) displays the ElDoc documentation buffer: hover documentation (unless the info view shows it) and signatures at point, and also the tactic state and expected type if the info view is disabled (see below).
 - =C-c C-l= (~lsp~) starts lsp-mode, an alternative LSP client.  The key is only bound if ~nael-lsp~ is (auto)loaded.
 
-Info view (tactic state and expected type):
+Info view (tactic state, expected type, messages and hover):
 
-- The info view turns on by itself once Eglot or lsp-mode manages the buffer, but stays hidden until you display it with =C-c C-t= or =C-c C-v=.  The window =*nael-info*= follows point: it shows the tactic state where there is one and the expected type where there is none.
+- The info view turns on by itself once Eglot or lsp-mode manages the buffer.  The window =*nael-info*= follows point: it shows the tactic state where there is one and the expected type where there is none.
 - =C-c C-v= (~nael-infoview-display~) displays the info view, turning it on in the current buffer if necessary.
-- =C-c C-t= (~nael-infoview-toggle~) hides every displayed info view, following and pinned alike, and when none is displayed, shows the following view again together with the pinned views it hid.  A hidden following view sends no requests to the server.
 - =C-c C-p= (~nael-infoview-pin~) pins the info view at its current location, so that you can move elsewhere — to read a lemma, say — while the goal stays in view.  A pinned view still updates when you edit the buffer.  Press =C-c C-p= again for a new view that follows point.
 - =C-c M-p= (~nael-infoview-pin-copy~) opens an additional pinned view at point, while the existing one keeps following.
 - Inside an info view, =p= pins or unpins, =P= opens a pinned copy, =u= makes a pinned view follow point again, =RET= jumps to the view's location, =g= re-queries the language server and =q= closes the window.
 - Content that no longer describes the location — while Lean is still answering, or where there is no tactic state — stays in place, dimmed, instead of disappearing.
+- The /Messages/ section, after the goals, shows Lean's diagnostics on the line of point — errors, warnings and information such as the output of =#check= or =#eval= — each headed by its position and severity, with expressions and goals rendered like the goals above.  A diagnostic spanning several lines, such as the =unsolved goals= of a whole proof, shows on each of them.  The section updates as Lean elaborates or after edits, even while point rests, and disappears on lines without messages.
+- The /Hover/ section, last, shows the hover information at point in full — the signature and the whole docstring, which the echo area cuts to one line — its markdown rendered by ~markdown-ts-view-mode~ if available, else by ~gfm-view-mode~ of the markdown-mode package, else as plain text, with Lean code blocks highlighted by ~nael-mode~.  While the following view is visible, ElDoc does not show hover in the echo area; while it is hidden, ElDoc shows hover as before.  Pinned views show the hover at their own location and do not keep it out of the echo area.
+- Traces (=set_option trace.… true=) show as headings such as =▶ [Meta.synthInstance] ✅️ Inhabited Nat=.  =TAB=, =RET= or a click on a heading expands or collapses it in place; children that Lean has not sent yet are fetched when first expanded.
+- Goals are Lean's /interactive goals/, as in VS Code: each goal shows its case label, its hypotheses (several with the same type on one line, a ~let~ with its value after ~:=~) and its target after =⊢= (=|= in ~conv~ mode), in Lean's own line breaks and indentation.  Goal diffs are highlighted: in green what the last tactic changed or added, in red what the next one will change or remove.  Moving point over a goal highlights the subexpression at point.
 
 Elaboration progress:
 
@@ -69,6 +72,7 @@ Navigation:
 - =M-a= (~backward-sentence~) and =M-e= (~forward-sentence~) move to the beginning or end of the current sentence.
 - =M-g i= (~imenu~) jumps to an interactively chosen definition in current buffer.
 - =M-x outline-minor-mode= folds and unfolds declarations, namespaces and sections.
+- =M-x hs-minor-mode= folds and unfolds the proofs of theorems, keeping their statements visible: =C-c @ C-c= (~hs-toggle-hiding~) toggles the proof at point, =C-c @ C-t= (~hs-hide-all~) hides all of them.  Once the Lean server has elaborated the whole file, its document symbols tell where each declaration begins and ends, so that a declaration that tree-sitter misparses does not keep the others from folding; until then, and without a server, the declarations are those that tree-sitter parses.  Set ~nael-fold-node-types~ and ~nael-fold-keywords~ to fold other declarations, such as definitions, too, or ~nael-fold-hideshow~ to =nil= to fold bracketed terms instead.
 
 Indentation:
 
@@ -156,8 +160,6 @@ Both options are marked safe for file- and directory-local variables, so a proje
 
 ~nael-prepare-infoview~, =t= by default, turns ~nael-infoview-mode~ on whenever Eglot or lsp-mode starts managing a Nael buffer, and off when it stops.  While the mode is on, ElDoc no longer shows the tactic state and expected type; it keeps showing everything else.  Set the option to =nil= to have ElDoc show goals as in previous versions; =C-c C-v= then still turns on the info view for one buffer.
 
-~nael-infoview-auto-display~, =nil= by default, decides whether turning on ~nael-infoview-mode~ also displays the following view.  Set it to =t= to have the info view appear as soon as the language server starts.
-
 ~nael-infoview-display-buffer-action~ decides where the following view appears: by default in a side window on the right whose width is fixed, so that the window does not change size as goals grow and shrink.  ~nael-infoview-pinned-display-buffer-action~ does the same for pinned views, each of which gets a window of its own.  For example, to show the following view below the code instead:
 
 #+begin_src emacs-lisp
@@ -170,7 +172,13 @@ A window above or below others is resized per ~nael-infoview-window-resize~: by 
 
 ~nael-infoview-lean-term-goal~ chooses when the expected type is shown: only where there is no tactic state (the default; elsewhere it mostly repeats the tactic state's target), or =always=.
 
+The faces of goals are in the customization group ~nael-infoview-lean~: ~nael-infoview-lean-case~, ~nael-infoview-lean-goal-prefix~, ~nael-infoview-lean-hyp-name~, ~nael-infoview-lean-instance-name~ (type-class instances), ~nael-infoview-lean-type-name~ (hypotheses that are types), ~nael-infoview-lean-inserted~ and ~nael-infoview-lean-removed~ (goals and hypotheses that a tactic adds or removes), one face per kind of subexpression diff (~nael-infoview-lean-was-changed~, ~nael-infoview-lean-will-change~ and so on), and ~nael-infoview-lean-subexpr-highlight~ for the subexpression at point, which ~nael-infoview-lean-highlight-subexpr~ turns off.  The width at which Lean breaks lines is the server's option =format.width=.
+
+~nael-infoview-lean-hover~, =t= by default, shows the Hover section; set it to =nil= to have no Hover section and hover always in the echo area.  ~nael-infoview-lean-hover-markdown-mode~ chooses the mode that renders the section's markdown: =auto= (the default) prefers ~markdown-ts-view-mode~, which is built into Emacs 31 but needs the =markdown= and =markdown-inline= tree-sitter grammars, then ~gfm-view-mode~; =nil= means plain text.  Nael keeps hover out of the echo area by putting a wrapper in place of the LSP client's ElDoc hover function (~eglot-hover-eldoc-function~ or ~lsp-eldoc-function~) in ~eldoc-documentation-functions~, in Nael buffers where ~nael-infoview-mode~ is on.
+
 ~nael-infoview-dim-delay~, 0.3 seconds by default, is how long a section may wait for the language server before it is dimmed as outdated.
+
+~nael-rpc-has-widgets~, =t= by default, makes Nael's LSP clients send Lean the initialization option =hasWidgets=, without which the messages of the Messages section are plain text, without expandable traces.  The option has a cost: Lean then replaces each trace in the diagnostics that Flymake shows by the placeholder =(trace)=, which Nael rewrites to a note pointing to the info view.  Set it to =nil=, and restart the server, to have Flymake show traces in full instead.  The faces of messages are ~nael-infoview-lean-error~, ~nael-infoview-lean-warning~, ~nael-infoview-lean-information~, ~nael-infoview-lean-hint~, ~nael-infoview-lean-message-position~, ~nael-infoview-lean-trace-class~ and ~nael-infoview-lean-trace-indicator~; ~nael-infoview-lean-trace-indicators~ sets the fold indicators.
 
 The info view is not specific to Lean: each section comes from a /source/ registered with ~nael-infoview-define-source~, and ~nael-infoview-sources-alist~ maps major modes to the sources they show.
 
@@ -204,7 +212,7 @@ Nael's Abbrev tables use the =:regexp= property which is [[https://github.com/mi
 
 * Installation
 
-Nael requires Emacs version 30.1 or newer, built with tree-sitter support, which is the default since Emacs 29.  Evaluate =(treesit-available-p)= to make sure.  Nael also needs the Lean tree-sitter grammar; see the /Grammar/ section of the /Configuration/ chapter above.
+Nael requires Emacs version 31.1 or newer, built with tree-sitter support, which is the default since Emacs 29.  Evaluate =(treesit-available-p)= to make sure.  Nael also needs the Lean tree-sitter grammar; see the /Grammar/ section of the /Configuration/ chapter above.
 
 Nael's LSP-based features (via Eglot or lsp-mode), require Lean version 4 to be [[https://lean-lang.org/install/manual/][installed]].
 
@@ -301,8 +309,13 @@ Since version 30 from 2025, Emacs' popular ~use-package~ macro supports a =:vc= 
 
 ** Unreleased
 
+- Nael now requires Emacs version 31.1 (instead of 30.1).
+- New: ~hs-minor-mode~ folds the proofs of theorems, with the help of the Lean server's document symbols (=textDocument/documentSymbol=) once it has elaborated the file; see ~nael-fold-hideshow~.
 - New: An info view for the tactic state and the expected type at point, replacing ElDoc for this purpose; see the /Info view/ sections of the /Usage/ and /Configuration/ chapters.  It updates about 0.1 seconds after point comes to rest instead of ElDoc's 0.5 seconds, never displays a goal for a position point has already left, keeps its size, and can be pinned to a location with =C-c C-p=.  Set ~nael-prepare-infoview~ to =nil= to keep using ElDoc.
-- New key bindings in ~nael-mode-map~: =C-c C-p= (~nael-infoview-pin~), =C-c M-p= (~nael-infoview-pin-copy~), =C-c C-t= (~nael-infoview-toggle~) and =C-c C-v= (~nael-infoview-display~).
+- The info view shows Lean's interactive goals (the RPC procedures ~Lean.Widget.getInteractiveGoals~ and ~getInteractiveTermGoal~) instead of plain text: hypotheses, targets, case labels, ~let~ values and goal diffs keep their structure and the server's formatting, and each subexpression carries its information from the server for features to come, such as hovering over a subterm.  Lean's remote procedure calls are implemented in ~nael-rpc~, for Eglot and lsp-mode alike.
+- New: A /Messages/ section in the info view shows the diagnostics on the line of point from Lean's interactive diagnostics (~Lean.Widget.getInteractiveDiagnostics~), with expressions, goals and expandable traces whose children are fetched on demand.  Nael now sends Lean the initialization option =hasWidgets=; see ~nael-rpc-has-widgets~.
+- New: A /Hover/ section in the info view shows the full hover information at point (=textDocument/hover=); while the info view is visible, ElDoc leaves hover out of the echo area.  See ~nael-infoview-lean-hover~.
+- New key bindings in ~nael-mode-map~: =C-c C-p= (~nael-infoview-pin~), =C-c M-p= (~nael-infoview-pin-copy~) and =C-c C-v= (~nael-infoview-display~).
 - Requests for the tactic state and the expected type that ElDoc issues are now cancelled when superseded, and their answers are dropped when point has moved on.
 - New: While the Lean server elaborates a buffer, its progress is shown in the mode line, the lines not yet elaborated are shaded, and a bar marks them in the fringe; see the /Elaboration progress/ sections of the /Usage/ and /Configuration/ chapters.
 - Fixed: After ~eglot-shutdown~, moving point in a Nael buffer no longer reports “No current JSON-RPC connection”.

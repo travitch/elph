@@ -19,4 +19,4 @@
 
 (script "test" "eask test ert test/*-test.el")
 
-(depends-on "emacs" "30.1")
+(depends-on "emacs" "31.1")

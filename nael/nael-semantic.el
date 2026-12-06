@@ -273,8 +273,7 @@ For tests and debugging.")
 
 (defun nael-semantic--root ()
   "Return the root node of the buffer's Lean parser, or nil."
-  (and (boundp 'treesit-primary-parser)
-       (treesit-parser-p treesit-primary-parser)
+  (and (treesit-parser-p treesit-primary-parser)
        (eq (treesit-parser-language treesit-primary-parser) 'lean)
        (treesit-parser-root-node treesit-primary-parser)))
 
@@ -305,8 +304,7 @@ beginning of the line of POS."
 This is what tree-sitter does before each redisplay; doing it here too
 keeps it from missing the regions that the reparse changes, which it
 marks for refontification."
-  (when (fboundp 'treesit--pre-redisplay)
-    (treesit--pre-redisplay)))
+  (treesit--pre-redisplay))
 
 (defun nael-semantic--settle ()
   "Shrink the covered region according to the edits since the last call."

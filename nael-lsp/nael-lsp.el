@@ -5,7 +5,7 @@
 ;; Author: Mekeor Melire <mekeor@posteo.de>
 ;; Keywords: languages
 ;; Maintainer: Mekeor Melire <mekeor@posteo.de>
-;; Package-Requires: ((emacs "29.1") (lsp-mode "9") (nael "0.8.3"))
+;; Package-Requires: ((emacs "31.1") (lsp-mode "9") (nael "0.8.3"))
 ;; SPDX-License-Identifier: GPL-3.0-only
 ;; URL: https://codeberg.org/mekeor/nael
 ;; Version: 0.8.3
