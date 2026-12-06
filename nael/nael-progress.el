@@ -97,9 +97,9 @@ burst of reports is displayed once."
 
 (defface nael-progress-processing
   '((((class color) (min-colors 88) (background light))
-     :background "#f6f1e3" :extend t)
+     :background "#fff4b0" :extend t)
     (((class color) (min-colors 88) (background dark))
-     :background "#2c2a21" :extend t)
+     :background "#423a12" :extend t)
     (t nil))
   "Face of lines that the Lean server is still processing.
 Only its background is meant to be set, so that the highlighting of
