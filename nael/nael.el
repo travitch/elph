@@ -749,6 +749,14 @@ does with the error itself."
                   (treesit-node-check child 'missing)))
             (treesit-node-children parent)))
 
+(defun nael--indent-opens-p ()
+  "Return non-nil if the current line ends in a token that opens a block.
+See `nael--opener-regexp'."
+  (save-excursion
+    (goto-char (line-end-position))
+    (skip-chars-backward "[:blank:]")
+    (looking-back nael--opener-regexp (line-beginning-position))))
+
 (defun nael--indent-fallback (_node _parent bol &rest _)
   "Return the column to indent the line at BOL to, ignoring the parse tree.
 
@@ -760,13 +768,9 @@ line instead, one step further if that line ends in an opening token."
     (while (and (zerop (forward-line -1))
                 (looking-at-p "[[:blank:]]*$")))
     (back-to-indentation)
-    (let ((indent (current-column)))
-      (goto-char (line-end-position))
-      (skip-chars-backward "[:blank:]")
-      (if (looking-back nael--opener-regexp
-                       (line-beginning-position))
-          (+ indent nael-indent-offset)
-        indent))))
+    (if (nael--indent-opens-p)
+        (+ (current-column) nael-indent-offset)
+      (current-column))))
 
 (defconst nael--statement-parent-regexp
   (rx bos (or "app" "by" "calc" "declaration" "decreasing_by"
@@ -921,6 +925,128 @@ part of the statement that `theorem' begins, and indents from there."
 
      (catch-all parent-bol nael-indent-offset)))
   "`treesit-simple-indent-rules' for `nael-mode'.")
+
+;;;;; Cycling:
+
+(defcustom nael-indent-cycle t
+  "Whether repeating \\[indent-for-tab-command] cycles the indentation.
+
+Lean's layout is significant, and after the last line of a nested
+block it is ambiguous which enclosing block the next line belongs to:
+
+  theorem foo : p ∧ q := by
+    constructor
+    · exact hp
+    |              ← column 4 continues the focused goal,
+                     column 2 moves on to the next one
+
+Neither the parse tree nor the Lean server can tell, since the line
+has not been written yet.  If this is non-nil, the first
+\\[indent-for-tab-command] indents as `nael-indent-rules' say, and
+each immediately repeated one moves the line on to the next plausible
+column, from the deepest to column 0, then wraps around; see
+`nael--indent-candidates'."
+  :type 'boolean
+  :safe #'booleanp
+  :group 'nael)
+
+(defcustom nael-indent-cycle-commands '(indent-for-tab-command)
+  "Commands whose immediate repetition cycles the indentation.
+See `nael-indent-cycle'."
+  :type '(repeat symbol)
+  :group 'nael)
+
+(defun nael--indent-computed ()
+  "Return the column `nael-indent-rules' give the current line, or nil.
+Nil means that the rules leave the line alone; see `nael--indent-keep'."
+  (pcase (treesit--indent-1)
+    (`(,(and anchor (pred integer-or-marker-p))
+       . ,(and offset (pred integerp)))
+     (save-excursion
+       (goto-char anchor)
+       (+ (current-column) offset)))))
+
+(defun nael--indent-levels ()
+  "Return the columns of the blocks open before the current line.
+
+These are, deepest first: one step past the previous line if that
+ends in an opening token (see `nael--opener-regexp'); the column
+after the `·' of the previous line, if it focuses a goal; the
+previous line's own column; the column of each earlier line that is
+indented less than every line after it; and finally column 0.  The
+step past an opening token counts from after the `·', if any.  Blank
+lines and lines inside or starting with a comment do not count."
+  (save-excursion
+    (forward-line 0)
+    (let ((levels nil)
+          (limit nil))
+      (while (and (not (eql limit 0))
+                  (zerop (forward-line -1)))
+        (unless (or (looking-at-p "[[:blank:]]*\\(?:--\\|$\\)")
+                    (nth 8 (syntax-ppss)))
+          (back-to-indentation)
+          (let ((column (current-column)))
+            (when (or (null limit) (< column limit))
+              (when (null limit)
+                ;; The tactics of a focused goal align with the first
+                ;; one, after the `·', and a block opened at the end of
+                ;; the line goes deeper than that.
+                (let ((base (if (looking-at "[·.][[:blank:]]+")
+                                (save-excursion (goto-char (match-end 0))
+                                                (current-column))
+                              column)))
+                  (when (nael--indent-opens-p)
+                    (push (+ base nael-indent-offset) levels))
+                  (unless (= base column)
+                    (push base levels))))
+              (push column levels)
+              (setq limit column)))))
+      (unless (eql limit 0)
+        (push 0 levels))
+      (nreverse levels))))
+
+(defun nael--indent-candidates ()
+  "Return the columns the current line may be indented to, in cycle order.
+The first is the one `nael-indent-rules' give, or the current column
+if they leave the line alone; then come `nael--indent-levels'."
+  (delete-dups (cons (or (nael--indent-computed) (current-indentation))
+                     (nael--indent-levels))))
+
+(defvar-local nael--indent-cycle-state nil
+  "(BOL TICK . CANDIDATES) of the last indentation, or nil.
+BOL is the beginning of the line indented, TICK the
+`buffer-chars-modified-tick' right after.  Cycling continues only
+while both still hold.")
+
+(defun nael--indent-line-to (column)
+  "Indent the current line to COLUMN, keeping point on the same text."
+  (if (<= (current-column) (current-indentation))
+      (indent-line-to column)
+    (save-excursion (indent-line-to column))))
+
+(defun nael-indent-line ()
+  "Indent the current line; cycle through the candidates on repetition.
+This is the `indent-line-function' of `nael-mode'.  See
+`nael-indent-cycle'."
+  (let* ((bol (line-beginning-position))
+         (state nael--indent-cycle-state)
+         (candidates
+          (if (and nael-indent-cycle
+                   state
+                   (memq this-command nael-indent-cycle-commands)
+                   (eq this-command last-command)
+                   (= (nth 0 state) bol)
+                   (= (nth 1 state) (buffer-chars-modified-tick)))
+              ;; Repeated: the next candidate after the current column.
+              (let* ((all (cddr state))
+                     (rest (cdr (memql (current-indentation) all))))
+                (cons (car (or rest all)) all))
+            (let ((all (nael--indent-candidates)))
+              (cons (car all) all)))))
+    (nael--indent-line-to (car candidates))
+    (setq nael--indent-cycle-state
+          (cons bol (cons (buffer-chars-modified-tick) (cdr candidates))))
+    nil))
 
 ;;;; Navigation:
 
@@ -1286,6 +1412,9 @@ and off when it stops.  ElDoc keeps showing everything else."
     (setq-local treesit-outline-predicate
                 #'nael-outline-p)
     (treesit-major-mode-setup)
+    ;; Indent as tree-sitter says, but let a repeated TAB cycle through
+    ;; the enclosing blocks; see `nael-indent-cycle'.
+    (setq-local indent-line-function #'nael-indent-line)
     ;; Fontify with tree-sitter as set up above, except where the Lean
     ;; server's semantic highlighting takes over; see `nael-semantic'.
     (setq-local font-lock-defaults
