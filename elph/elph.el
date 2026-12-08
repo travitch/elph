@@ -1388,44 +1388,77 @@ none."
       (insert " "))
     (insert "-- ")))
 
+(defun elph--comment-start-at-point ()
+  "Return the start of the comment around point, or nil.
+Point counts as in a comment on the opening delimiter too."
+  (or (let ((ppss (syntax-ppss)))
+        (and (nth 4 ppss) (nth 8 ppss)))
+      (and (looking-at-p "/-\\|--") (point))
+      (and (eq (char-after) ?-)
+           (memq (char-before) '(?/ ?-))
+           (1- (point)))))
+
+(defun elph--fill-block-comment (com-beg justify)
+  "Fill the paragraph at point of the block comment at COM-BEG.
+Maybe JUSTIFY.  Never touch text outside of the comment, nor the
+lines that hold nothing but a delimiter."
+  (let* ((com-end (save-excursion
+                    (goto-char com-beg)
+                    (if (forward-comment 1) (point) (point-max))))
+         (beg (save-excursion
+                (goto-char com-beg)
+                (skip-chars-forward "/!-")
+                (if (looking-at-p "[[:blank:]]*$")
+                    (line-beginning-position 2)
+                  com-beg)))
+         (end (save-excursion
+                (goto-char com-end)
+                (when (looking-back "-/" (- (point) 2))
+                  (backward-char 2))
+                (if (looking-back "^[[:blank:]]*" (line-beginning-position))
+                    (max beg (1- (line-beginning-position)))
+                  com-end))))
+    (save-excursion
+      (save-restriction
+        (narrow-to-region beg end)
+        (goto-char (max beg (min end (point))))
+        (let ((par-beg (save-excursion
+                         (end-of-line)
+                         (if (re-search-backward "^[[:blank:]]*$" nil t)
+                             (line-beginning-position 2)
+                           (point-min))))
+              (par-end (save-excursion
+                         (beginning-of-line)
+                         (if (re-search-forward "^[[:blank:]]*$" nil t)
+                             (max (point-min) (1- (line-beginning-position)))
+                           (point-max)))))
+          (when (< par-beg par-end)
+            (fill-region par-beg par-end justify)))))))
+
 (defun elph-fill-paragraph (&optional justify)
-  "Fill comment paragraph at point.  Maybe JUSTIFY."
+  "Fill comment paragraph at point.  Maybe JUSTIFY.
+Outside of comments, do nothing: filling would break Lean code."
   (interactive)
-  (when (save-excursion (nth 4 (syntax-ppss (point))))
-    (let* ((com-beg (save-excursion
-                      (re-search-backward "[/-]-" nil t)
-                      (match-beginning 0)))
-           (multi (eq (char-after com-beg) ?/)))
-      (if multi
-          (let* ((par-beg (save-excursion
-                            (re-search-backward paragraph-start nil t)
-                            (match-beginning 0)))
-                 (beg (max com-beg par-beg))
-                 (com-end (if multi "-/" "$"))
-                 (com-end (save-excursion
-                            ;; If cursor is at -|/, then move to |-/,
-                            ;; so that `re-search-forward' can locate
-                            ;; comment ending.
-                            (and (eq (char-before) ?-)
-                                 (eq (char-after) ?/)
-                                 (backward-char))
-                            (re-search-forward com-end nil t)
-                            (match-end 0)))
-                 (par-end (save-excursion
-                            (search-forward paragraph-separate nil t)
-                            (match-end 0)))
-                 (end (min com-end par-end)))
-            (fill-region beg end justify))
-        ;; `fill-comment-paragraph' fills prefixed comments well, when
-        ;; configured correctly.
-        (let ((comment-start "--") (comment-end ""))
-          ;; For some reason, "" is used as fill-prefix by
-          ;; `fill-comment-paragraph' when point is at --|.  Avoid
-          ;; this misbehavior by moving point forward one char.
-          (and (not (eolp))
-               (looking-back "--" (max (- (point) 2) (point-min)))
-               (forward-char))
-          (fill-comment-paragraph justify))))))
+  (let ((com-beg (elph--comment-start-at-point)))
+    (cond
+     ((null com-beg))
+     ((eq (char-after com-beg) ?/)
+      (elph--fill-block-comment com-beg justify))
+     (t
+      ;; `fill-comment-paragraph' fills prefixed comments well, when
+      ;; configured correctly.
+      (let ((comment-start "--") (comment-end "")
+            (comment-start-skip "--+[[:blank:]]*"))
+        ;; For some reason, "" is used as fill-prefix by
+        ;; `fill-comment-paragraph' when point is at --|.  Avoid
+        ;; this misbehavior by moving point forward one char.
+        (and (not (eolp))
+             (looking-back "--" (max (- (point) 2) (point-min)))
+             (forward-char))
+        (fill-comment-paragraph justify))))
+    ;; Returning non-nil keeps `fill-paragraph' from filling the code
+    ;; around the comment by itself.
+    t))
 
 ;;;; Preparation:
 
