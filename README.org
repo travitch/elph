@@ -9,7 +9,7 @@
 
 WARNING: This repository is a fork of Mekeor Melire's [[https://codeberg.org/mekeor/nael][Nael]] that contains a substantial amount of uncritically AI-generated code.  ELPH started as an experiment in using tree-sitter for syntax highlighting and indentation in Nael, but has drifted enough from the vision of Nael to merit a fork.  Consider this fork to be low-quality and poorly-maintained.
 
-Like ELPH, the Emacs Lean Prover for Hypotheses (ELPH) is a major mode for editing [[https://lean-lang.org][Lean]] programs.  It integrates as much as possible with the Emacs core, while supporting extensions that provide a good user experience.  Major features include:
+Like Nael, the Emacs Lean Prover for Hypotheses (ELPH) is a major mode for editing [[https://lean-lang.org][Lean]] programs.  It integrates as much as possible with the Emacs core, while supporting extensions that provide a good user experience.  Major features include:
 
 - Eglot integration for proof actions and maintaining a language server connection
 - Syntax highlighting, indentation, and theorem folding based on a combination of a [[https://github.com/travitch/tree-sitter-lean][tree-sitter grammar for Lean]] and semantic tokens from the language server
