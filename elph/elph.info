@@ -18,7 +18,7 @@ tree-sitter for syntax highlighting and indentation in Nael, but has
 drifted enough from the vision of Nael to merit a fork.  Consider this
 fork to be low-quality and poorly-maintained.
 
-   Like ELPH, the Emacs Lean Prover for Hypotheses (ELPH) is a major
+   Like Nael, the Emacs Lean Prover for Hypotheses (ELPH) is a major
 mode for editing Lean (https://lean-lang.org) programs.  It integrates
 as much as possible with the Emacs core, while supporting extensions
 that provide a good user experience.  Major features include:
@@ -43,25 +43,38 @@ that provide a good user experience.  Major features include:
 * Usage::
 * Configuration::
 * Installation::
-* Changelog::
 * License and Maintenance::
 
 -- The Detailed Node Listing --
+
+Usage
+
+* Info view (tactic state, expected type, messages and hover): Info view (tactic state expected type messages and hover).
+* Elaboration progress::
+* Changed dependent files::
+* Unicode input::
+* Navigation::
+* Indentation::
+* Comments::
+* Loogle search::
 
 Configuration
 
 * Grammar::
 * Highlighting::
 * Semantic highlighting::
-* Indentation::
+* Indentation: Indentation (1).
 * Info view::
-* Elaboration progress::
+* Elaboration progress: Elaboration progress (1).
 * Restarting files::
 * Input method::
 
+Highlighting
+
+* Markdown in doc comments::
+
 Installation
 
-* Installation from Melpa::
 * Installation from Sources::
 
 Installation from Sources
@@ -69,31 +82,28 @@ Installation from Sources
 * Manual Installation::
 * Installation via package-vc::
 
-Changelog
-
-* Unreleased::
-* Version 0.9.0 from 2026-10-07: Version 090 from 2026-10-07.
-* Version 0.8.2 from 2026-02-22: Version 082 from 2026-02-22.
-* Version 0.8.0 from 2026-12-16: Version 080 from 2026-12-16.
-* Version 0.7.0 from 2025-12-15: Version 070 from 2025-12-15.
-* Version 0.6.2 from 2025-11-30: Version 062 from 2025-11-30.
-* Version 0.6.0 from 2025-11-30: Version 060 from 2025-11-30.
-
 
 File: elph.info,  Node: Get Started,  Next: Usage,  Prev: Top,  Up: Top
 
 1 Get Started
 *************
 
-To install ELPH the easy way, first set up Melpa
-(https://melpa.org/#/getting-started) as package-archive, then type ‘M-x
-package-install RET elph RET’.  For more detailed instructions, consult
-the _Installation_ chapter below.
+ELPH requires Emacs 31.1 or later.
+
+   To install ELPH the easy way, try ‘use-package’:
+
+     (use-package elph
+       :vc ( :doc "README.org"
+             :lisp-dir "elph"
+             :url "https://github.com/travitch/elph.git"))
 
    When you open a Lean file for the first time, ELPH offers to install
 the Lean tree-sitter grammar, which takes a few seconds.  Answer with
 ‘y’.  See the _Grammar_ section below if you prefer to install it
 yourself, or if the question does not appear.
+
+   For more detailed instructions, consult the _Installation_ chapter
+below.
 
 
 File: elph.info,  Node: Usage,  Next: Configuration,  Prev: Get Started,  Up: Top
@@ -104,16 +114,27 @@ File: elph.info,  Node: Usage,  Next: Configuration,  Prev: Get Started,  Up: To
 Language Server Protocol (LSP):
 
    • ‘C-c C-e’ (‘eglot’) starts Eglot, the LSP client.
-   • ‘C-h .’ (‘eldoc-doc-buffer’) displays the ElDoc documentation
-     buffer: hover documentation (unless the info view shows it) and
-     signatures at point, and also the tactic state and expected type if
-     the info view is disabled (see below).
 
-   Info view (tactic state, expected type, messages and hover):
+* Menu:
 
-   • The info view turns on by itself once Eglot manages the buffer.
-     The window ‘*elph-info*’ follows point: it shows the tactic state
-     where there is one and the expected type where there is none.
+* Info view (tactic state, expected type, messages and hover): Info view (tactic state expected type messages and hover).
+* Elaboration progress::
+* Changed dependent files::
+* Unicode input::
+* Navigation::
+* Indentation::
+* Comments::
+* Loogle search::
+
+
+File: elph.info,  Node: Info view (tactic state expected type messages and hover),  Next: Elaboration progress,  Up: Usage
+
+2.1 Info view (tactic state, expected type, messages and hover)
+===============================================================
+
+The info view is available once Eglot manages the buffer.  The window
+‘*elph-info*’ follows point.  It shows the tactic state where there is
+one and the expected type where there is none.
    • ‘C-c C-v’ (‘elph-infoview-display’) displays the info view, turning
      it on in the current buffer if necessary.
    • ‘C-c C-p’ (‘elph-infoview-pin’) pins the info view at its current
@@ -174,31 +195,37 @@ Language Server Protocol (LSP):
      remove.  Moving point over a goal highlights the subexpression at
      point.
 
-   Elaboration progress:
+
+File: elph.info,  Node: Elaboration progress,  Next: Changed dependent files,  Prev: Info view (tactic state expected type messages and hover),  Up: Usage
 
-   • While the Lean server elaborates the buffer, the mode line shows
-     how much of it is done, e.g.  ‘Lean:42%’, the lines not yet
-     elaborated are shaded, and on graphical frames a bar in the left
-     fringe marks them.  Everything disappears once the whole buffer has
-     been elaborated.  If elaboration stops due to a fatal error — an
-     import that cannot be found, say, or a crashed worker — the mode
-     line shows ‘Lean:fatal error’ and the affected lines are shaded in
-     red instead.
+2.2 Elaboration progress
+========================
 
-   Changed imports:
+While the Lean server elaborates the buffer, the mode line shows how
+much of it is done, e.g.  ‘Lean:42%’, the lines not yet elaborated are
+shaded, and on graphical frames a bar in the left fringe marks them.
+Everything disappears once the whole buffer has been elaborated.  If
+elaboration stops due to a fatal error — an import that cannot be found,
+say, or a crashed worker — the mode line shows ‘Lean:fatal error’ and
+the affected lines are shaded in red instead.
 
-   • When a file that the buffer imports changes — you save it, or
-     another program writes it — Lean does not elaborate the buffer
-     again by itself: it reports that the imports are out of date, and
-     ELPH then restarts Lean's processing of the file, which rebuilds
-     the changed imports (once) and elaborates the buffer's current text
-     anew.  The buffer's text is left as it is.
-   • Only the buffer you are looking at is restarted right away: the one
-     in the selected window of the frame that has the input focus.
-     Other buffers are marked ‘Lean:stale’ in the mode line, and
-     restarted once you have been looking at them for half a second, so
-     that saving a file does not have Lean rebuild and re-elaborate
-     every open file that depends on it at once.
+
+File: elph.info,  Node: Changed dependent files,  Next: Unicode input,  Prev: Elaboration progress,  Up: Usage
+
+2.3 Changed dependent files
+===========================
+
+When a file that the buffer imports changes, Lean does not elaborate the
+buffer again by itself.  Instead, it reports that the imports are out of
+date, and ELPH then restarts Lean's processing of the file, which
+rebuilds the changed imports (once) and elaborates the buffer's current
+text anew.  The buffer's text is left as it is.  If you have a buffer
+with changed dependencies focused, elph will re-elaborate it.  Other
+buffers are marked ‘Lean:stale’ in the mode line, and restarted once you
+have been looking at them for half a second, so that saving a file does
+not have Lean rebuild and re-elaborate every open file that depends on
+it at once.
+
    • ‘C-c C-r’ (‘elph-restart-file’) restarts Lean's processing of the
      current buffer's file at any time, as the "Restart File" command of
      Lean's VS Code extension does.
@@ -207,7 +234,11 @@ Language Server Protocol (LSP):
      again by itself: the mark stays, a message says so, and ‘C-c C-r’
      restarts the file once you have fixed the problem.
 
-   Unicode input:
+
+File: elph.info,  Node: Unicode input,  Next: Navigation,  Prev: Changed dependent files,  Up: Usage
+
+2.4 Unicode input
+=================
 
    • Type a backslash and an abbreviation to insert a symbol: ‘\alpha’
      or ‘\a’ inserts ‘α’, ‘\to’ inserts ‘→’.  An abbreviation is
@@ -223,13 +254,14 @@ Language Server Protocol (LSP):
      at point.  While typing an abbreviation, ‘TAB’ lists its
      completions.
 
-   Build:
+
+File: elph.info,  Node: Navigation,  Next: Indentation,  Prev: Unicode input,  Up: Usage
 
-   • ‘C-c C-c’ (‘project-compile’) prompts for a command to build the
-     current project.  It will suggest ‘lake build’ because ELPH
-     configures the ‘compile-command’ variable.
+2.5 Navigation
+==============
 
-   Navigation:
+Elph uses the tree-sitter grammar and semantic tokens to configure emacs
+built-in infrastructure to provide structured navigation.
 
    • ‘C-M-a’ (‘beginning-of-defun’) and ‘C-M-e’ (‘end-of-defun’) move to
      the beginning or end of the surrounding declaration.
@@ -254,7 +286,19 @@ Language Server Protocol (LSP):
      declarations, such as definitions, too, or ‘elph-fold-hideshow’ to
      ‘nil’ to fold bracketed terms instead.
 
-   Indentation:
+
+File: elph.info,  Node: Indentation,  Next: Comments,  Prev: Navigation,  Up: Usage
+
+2.6 Indentation
+===============
+
+Elph combines a tree-sitter Lean grammar and semantic information from
+the Lean language server to try to provide intelligent indentation.  The
+tree-sitter grammar is necessarily incomplete because Lean supports
+nearly arbitrary syntax extensions.  As a result, there will always be
+some parse errors from the tree-sitter grammar.  Elph uses the
+definition boundaries reported by the Lean language server, which has a
+complete view, to limit the impact of parse errors.
 
    • ‘TAB’ (‘indent-for-tab-command’) indents the current line, ‘C-M-\’
      (‘indent-region’) the active region.
@@ -276,13 +320,34 @@ Language Server Protocol (LSP):
      alone until you change them: Lean accepted their columns.  An
      explicit ‘TAB’ on a line still indents it.
 
-   Comments:
+
+File: elph.info,  Node: Comments,  Next: Loogle search,  Prev: Indentation,  Up: Usage
+
+2.7 Comments
+============
 
    • ‘M-;’ (‘comment-dwim’) toggles the active region as comment or, if
      no region is active, creates a comment at end of line.
    • ‘M-q’ (‘prog-fill-reindent-defun’) fills the string- or
      comment-paragraph at point, or reindents the point-surrounding
      declaration.
+
+
+File: elph.info,  Node: Loogle search,  Prev: Comments,  Up: Usage
+
+2.8 Loogle search
+=================
+
+Elph provides an interface for searching Loogle.  By default, the Loogle
+search queries the public Loogle server (https://loogle.lean-lang.org/).
+You can run ‘elph-loogle-setup-local’ to install Loogle locally.  Elph
+builds a copy of Loogle to match the version of Lean used in your
+project and then sets an entry in ‘.dir-locals.el’ to have elph use the
+local Loogle search.
+
+   • ‘C-c C-l’ (‘elph-loogle’) uses ‘completing-read’ to search Loogle.
+     Accept the search term with ‘RET’ to bring up a search buffer that
+     shows details in the infoview.
 
 
 File: elph.info,  Node: Configuration,  Next: Installation,  Prev: Usage,  Up: Top
@@ -310,9 +375,9 @@ customize ‘elph-mode-hook’ as follows:
 * Grammar::
 * Highlighting::
 * Semantic highlighting::
-* Indentation::
+* Indentation: Indentation (1).
 * Info view::
-* Elaboration progress::
+* Elaboration progress: Elaboration progress (1).
 * Restarting files::
 * Input method::
 
@@ -323,7 +388,7 @@ File: elph.info,  Node: Grammar,  Next: Highlighting,  Up: Configuration
 ===========
 
 ELPH needs the Lean tree-sitter grammar tree-sitter-lean
-(https://github.com/Julian/tree-sitter-lean).  The recipe to build it
+(https://github.com/travitch/tree-sitter-lean).  The recipe to build it
 from source is the ‘elph-grammar-recipe’ option, which ELPH appends to
 ‘treesit-language-source-alist’; an entry for ‘lean’ that you have added
 there yourself takes precedence.  The recipe pins a revision on purpose,
@@ -361,8 +426,36 @@ option takes effect in existing buffers:
 ‘elph-font-lock-feature-list’ before ELPH is loaded, or call
 ‘treesit-font-lock-recompute-features’ in a buffer-local hook.
 
+* Menu:
+
+* Markdown in doc comments::
+
 
-File: elph.info,  Node: Semantic highlighting,  Next: Indentation,  Prev: Highlighting,  Up: Configuration
+File: elph.info,  Node: Markdown in doc comments,  Up: Highlighting
+
+3.2.1 Markdown in doc comments
+------------------------------
+
+Doc comments (‘/-- … -/’ and ‘/-! … -/’) are written in Markdown, and
+from level 1 on ELPH highlights their headings, emphasis, code, links
+and lists with the faces of ‘markdown-ts-mode’, on top of
+‘font-lock-doc-face’ (the feature ‘markdown’).  This needs the
+tree-sitter grammars ‘markdown’ and ‘markdown-inline’, which ‘M-x
+treesit-install-language-grammar’ installs with the recipes of
+‘markdown-ts-mode’; without them, doc comments get ‘font-lock-doc-face’
+only.  Set ‘elph-doc-comment-markdown’ to ‘nil’ to turn the Markdown
+highlighting off.
+
+   Each doc comment is parsed on its own, without the indentation that
+Lean strips from docstrings — the least indentation of the lines after
+the first — so that the text of an indented doc comment, such as that of
+a structure field, does not read as a code block.  Doc comments in the
+Verso format, whose markup the Lean server highlights, do without it
+where the server has done so (see below, and
+‘elph-semantic-verso-features’).
+
+
+File: elph.info,  Node: Semantic highlighting,  Next: Indentation (1),  Prev: Highlighting,  Up: Configuration
 
 3.3 Semantic highlighting
 =========================
@@ -393,7 +486,8 @@ tree-sitter's, which would let tree-sitter's mistakes show through:
    • The server classifies only keywords that begin like an identifier
      (‘fun’, ‘theorem’, ‘#check’), local variables, projections,
      recursive functions where they are bound, ‘sorry’-like tactics and
-     the markup of Verso doc comments.  Everything else — declared
+     the markup of Verso doc comments, which then do without
+     tree-sitter's Markdown highlighting.  Everything else — declared
      names, types, constants, numbers, strings, comments, operators,
      symbolic keywords such as ‘∀’ and ‘λ’, attributes and named
      arguments — stays with tree-sitter.
@@ -423,7 +517,7 @@ comments, strings, numbers and punctuation:
      (setopt elph-semantic-treesit-policy 'lexical)
 
 
-File: elph.info,  Node: Indentation,  Next: Info view,  Prev: Semantic highlighting,  Up: Configuration
+File: elph.info,  Node: Indentation (1),  Next: Info view,  Prev: Semantic highlighting,  Up: Configuration
 
 3.4 Indentation
 ===============
@@ -457,7 +551,7 @@ variables, so a project can carry its own convention in its
 ‘.dir-locals.el’.
 
 
-File: elph.info,  Node: Info view,  Next: Elaboration progress,  Prev: Indentation,  Up: Configuration
+File: elph.info,  Node: Info view,  Next: Elaboration progress (1),  Prev: Indentation (1),  Up: Configuration
 
 3.5 Info view
 =============
@@ -539,7 +633,7 @@ _source_ registered with ‘elph-infoview-define-source’, and
 ‘elph-infoview-sources-alist’ maps major modes to the sources they show.
 
 
-File: elph.info,  Node: Elaboration progress,  Next: Restarting files,  Prev: Info view,  Up: Configuration
+File: elph.info,  Node: Elaboration progress (1),  Next: Restarting files,  Prev: Info view,  Up: Configuration
 
 3.6 Elaboration progress
 ========================
@@ -572,7 +666,7 @@ before displaying the latest report, so that a burst of reports is
 displayed only once.
 
 
-File: elph.info,  Node: Restarting files,  Next: Input method,  Prev: Elaboration progress,  Up: Configuration
+File: elph.info,  Node: Restarting files,  Next: Input method,  Prev: Elaboration progress (1),  Up: Configuration
 
 3.7 Restarting files
 ====================
@@ -638,7 +732,7 @@ which is a Git submodule of ELPH's repository; ‘emacs -x build.el
 input-method’ generates ‘elph/elph-input-rules.el’ from it.
 
 
-File: elph.info,  Node: Installation,  Next: Changelog,  Prev: Configuration,  Up: Top
+File: elph.info,  Node: Installation,  Next: License and Maintenance,  Prev: Configuration,  Up: Top
 
 4 Installation
 **************
@@ -659,36 +753,12 @@ does not depend on Cape otherwise, and works the same without it.
 
 * Menu:
 
-* Installation from Melpa::
 * Installation from Sources::
 
 
-File: elph.info,  Node: Installation from Melpa,  Next: Installation from Sources,  Up: Installation
+File: elph.info,  Node: Installation from Sources,  Up: Installation
 
-4.1 Installation from Melpa
-===========================
-
-The ‘elph’ package is available on Melpa (https://melpa.org/#/elph) (and
-Melpa-Stable (https://stable.melpa.org/#/elph)).  To install, first add
-the package-archive by adding this code to your Emacs initialization
-file and evaluating it interactively.
-
-     (require 'package)
-     (add-to-list 'package-archives '("melpa" . "https://melpa.org/packages/") t)
-     (package-initialize)
-
-   Then type ‘M-x package-refresh-contents RET’.  Finally, choose one of
-the following approaches: ⦿ To install interactively, type ‘M-x
-package-install RET elph RET’.  ⦿ To install via package selection, add
-‘(setopt package-selected-packages '(elph))’ to your init file, evaluate
-it, and type ‘M-x package-install-selected-packages RET’.  ⦿ To install
-via Use-Package, add ‘(use-package elph :ensure t)’ to your init file
-and evaluate it.
-
-
-File: elph.info,  Node: Installation from Sources,  Prev: Installation from Melpa,  Up: Installation
-
-4.2 Installation from Sources
+4.1 Installation from Sources
 =============================
 
 * Menu:
@@ -699,14 +769,14 @@ File: elph.info,  Node: Installation from Sources,  Prev: Installation from Melp
 
 File: elph.info,  Node: Manual Installation,  Next: Installation via package-vc,  Up: Installation from Sources
 
-4.2.1 Manual Installation
+4.1.1 Manual Installation
 -------------------------
 
 First clone the Git repository, then, in your Emacs initialization file,
 add ELPH to ‘load-path’ and load it.  For lazy loading the
 autoloads-file needs to be build beforehand.
 
-     ;; git clone https://codeberg.org/mekeor/nael.git ~/path/to/elph
+     ;; git clone https://github.com/travitch/elph.git ~/path/to/elph
 
      (add-to-list 'load-path "~/path/to/elph/elph")
 
@@ -725,16 +795,16 @@ autoloads-file needs to be build beforehand.
 
 File: elph.info,  Node: Installation via package-vc,  Prev: Manual Installation,  Up: Installation from Sources
 
-4.2.2 Installation via ‘package-vc’
+4.1.2 Installation via ‘package-vc’
 -----------------------------------
 
-Since version 29 from 2023, Emacs ships with ‘package-vc’ which enables
-the built-in package manager ‘package’ to install from
-version-controlled source repositories.  Keep in mind to regularly
-upgrade such packages with the command ‘package-vc-upgrade’ or
-‘package-vc-upgrade-all’.  (And please ignore the warnings that arise
-when ‘package-vc’ attempts to byte-compile all Elisp source files in the
-repository instead of just the package-specific ones.)
+Emacs ships with ‘package-vc’ which enables the built-in package manager
+‘package’ to install from version-controlled source repositories.  Keep
+in mind to regularly upgrade such packages with the command
+‘package-vc-upgrade’ or ‘package-vc-upgrade-all’.  (And please ignore
+the warnings that arise when ‘package-vc’ attempts to byte-compile all
+Elisp source files in the repository instead of just the
+package-specific ones.)
 
   1. Installation via ‘package-vc-selected-packages’
 
@@ -751,7 +821,7 @@ repository instead of just the package-specific ones.)
                   '((elph
                      :doc "README.org"
                      :lisp-dir "elph"
-                     :url "https://codeberg.org/mekeor/nael.git")))
+                     :url "https://github.com/travitch/elph.git")))
 
           (package-initialize)
 
@@ -773,283 +843,54 @@ repository instead of just the package-specific ones.)
           (use-package elph
             :vc ( :doc "README.org"
                   :lisp-dir "elph"
-                  :url "https://codeberg.org/mekeor/nael.git"))
+                  :url "https://github.com/travitch/elph.git"))
 
 
-File: elph.info,  Node: Changelog,  Next: License and Maintenance,  Prev: Installation,  Up: Top
+File: elph.info,  Node: License and Maintenance,  Prev: Installation,  Up: Top
 
-5 Changelog
-***********
-
-* Menu:
-
-* Unreleased::
-* Version 0.9.0 from 2026-10-07: Version 090 from 2026-10-07.
-* Version 0.8.2 from 2026-02-22: Version 082 from 2026-02-22.
-* Version 0.8.0 from 2026-12-16: Version 080 from 2026-12-16.
-* Version 0.7.0 from 2025-12-15: Version 070 from 2025-12-15.
-* Version 0.6.2 from 2025-11-30: Version 062 from 2025-11-30.
-* Version 0.6.0 from 2025-11-30: Version 060 from 2025-11-30.
-
-
-File: elph.info,  Node: Unreleased,  Next: Version 090 from 2026-10-07,  Up: Changelog
-
-5.1 Unreleased
-==============
-
-   • Renamed: Nael is now ELPH, a fork of Nael
-     (https://codeberg.org/mekeor/nael).  The package, its files,
-     commands, options, faces and the input method are renamed
-     accordingly, from ‘nael’ and ‘Nael’ to ‘elph’ and ‘ELPH’.
-   • ELPH now requires Emacs version 31.1 (instead of 30.1).
-   • Removed: The ‘nael-lsp’ package, and with it support for lsp-mode.
-     ELPH supports Eglot as LSP client.
-   • New: Repeating ‘TAB’ cycles the line through the columns of the
-     enclosing blocks; see ‘elph-indent-cycle’.
-   • New: Indentation leaves alone the lines of commands that the Lean
-     server has accepted, unless you indent a line explicitly with
-     ‘TAB’; see ‘elph-indent-keep-checked’.
-   • Changed: Indentation parses each top-level command on its own, so
-     that a misparsed command no longer disturbs the ones after it.  The
-     later tactics of a block, and the later elements of a ‘do’ block,
-     align with the earlier ones, and the first line of a ‘by’ or ‘do’
-     block indents from the line that opens the block, rather than from
-     the declaration around it, unless that line ended before the block,
-     as a wrapped signature ends with its ‘:=’.
-   • Changed: Unicode symbols are typed with the input method ‘ELPH’,
-     built on Quail, which replaces the Abbrev tables and Skeletons of
-     ‘elph-abbrev’ and ‘elph-skeleton’.  It is active in ELPH buffers by
-     default; see ‘elph-input-method’ and ‘elph-input-method-activate’.
-     Abbreviations translate as they are typed, without a space or
-     newline after them, ‘\\’ inserts a backslash, and Emacs' help for
-     input methods (‘C-h C-\’, ‘C-u C-x =’) lists them.  ‘C-c C-a’ now
-     toggles the input method, ‘C-c C-k’ is now ‘elph-input-help’, and
-     ‘elph-abbrev-capf’ is replaced by ‘cape-elph’, which ELPH derives
-     with the optional dependency Cape if it is installed; see
-     ‘elph-input-capf’.
-   • New: ‘hs-minor-mode’ folds the proofs of theorems, with the help of
-     the Lean server's document symbols (‘textDocument/documentSymbol’)
-     once it has elaborated the file; see ‘elph-fold-hideshow’.
-   • New: An info view for the tactic state and the expected type at
-     point, replacing ElDoc for this purpose; see the _Info view_
-     sections of the _Usage_ and _Configuration_ chapters.  It updates
-     about 0.1 seconds after point comes to rest instead of ElDoc's 0.5
-     seconds, never displays a goal for a position point has already
-     left, keeps its size, and can be pinned to a location with ‘C-c
-     C-p’.  Set ‘elph-prepare-infoview’ to ‘nil’ to keep using ElDoc.
-   • The info view shows Lean's interactive goals (the RPC procedures
-     ‘Lean.Widget.getInteractiveGoals’ and ‘getInteractiveTermGoal’)
-     instead of plain text: hypotheses, targets, case labels, ‘let’
-     values and goal diffs keep their structure and the server's
-     formatting, and each subexpression carries its information from the
-     server for features to come, such as hovering over a subterm.
-     Lean's remote procedure calls are implemented in ‘elph-rpc’.
-   • New: A _Messages_ section in the info view shows the diagnostics on
-     the line of point from Lean's interactive diagnostics
-     (‘Lean.Widget.getInteractiveDiagnostics’), with expressions, goals
-     and expandable traces whose children are fetched on demand.  ELPH
-     now sends Lean the initialization option ‘hasWidgets’; see
-     ‘elph-rpc-has-widgets’.
-   • New: A _Hover_ section in the info view shows the full hover
-     information at point (‘textDocument/hover’); while the info view is
-     visible, ElDoc leaves hover out of the echo area.  See
-     ‘elph-infoview-lean-hover’.
-   • New: The Hover section ends with where the name at point is
-     defined, a link to it.  In an info view, ‘i’ describes the
-     subexpression at point of a goal, expected type or message, with
-     its type and docstring
-     (‘Lean.Widget.InteractiveDiagnostics.infoToInteractive’), and ‘M-.’
-     visits its definition (‘Lean.Widget.getGoToLocation’).
-   • New: A _Hovered term_ section in the info view describes the term
-     of the tactic state that the mouse hovers over, or the term at
-     point in the view.
-   • New key bindings in ‘elph-mode-map’: ‘C-c C-p’
-     (‘elph-infoview-pin’), ‘C-c M-p’ (‘elph-infoview-pin-copy’) and
-     ‘C-c C-v’ (‘elph-infoview-display’).
-   • Requests for the tactic state and the expected type that ElDoc
-     issues are now cancelled when superseded, and their answers are
-     dropped when point has moved on.
-   • New: While the Lean server elaborates a buffer, its progress is
-     shown in the mode line, the lines not yet elaborated are shaded,
-     and a bar marks them in the fringe; see the _Elaboration progress_
-     sections of the _Usage_ and _Configuration_ chapters.
-   • Fixed: After ‘eglot-shutdown’, moving point in a ELPH buffer no
-     longer reports “No current JSON-RPC connection”.
-   • New: Where the Lean server has elaborated the code, its semantic
-     highlighting replaces tree-sitter's for the categories the server
-     classifies, instead of being added on top of it, and tree-sitter
-     keeps only its lexical highlighting within its own parse errors;
-     see _Semantic highlighting_ in the _Configuration_ chapter.  Set
-     ‘elph-semantic-highlighting’ to ‘nil’ for the previous behaviour.
-   • Changed: The font-lock features ‘binder-notation’ (‘∀’, ‘λ’, ‘∑’
-     and the like), ‘warning’ (‘sorry’ and run-time escape hatches),
-     ‘attribute’ (attribute names) and ‘argument’ (named arguments) were
-     split off from ‘keyword’, ‘preprocessor’ and ‘property’.
-   • New: When the imports of a buffer change, ELPH restarts Lean's
-     processing of the buffer, which rebuilds the imports; buffers in
-     the background are marked ‘Lean:stale’ in the mode line and
-     restarted once focused.  ‘C-c C-r’ (‘elph-restart-file’) restarts a
-     file by hand.  See _Restarting files_ in the _Configuration_
-     chapter and ‘elph-auto-restart’.
-
-
-File: elph.info,  Node: Version 090 from 2026-10-07,  Next: Version 082 from 2026-02-22,  Prev: Unreleased,  Up: Changelog
-
-5.2 Version 0.9.0 from 2026-10-07
-=================================
-
-   • Nael is now a tree-sitter based major mode.  Highlighting,
-     indentation, Imenu, declaration navigation and Outline headings are
-     all derived from the parse tree of the tree-sitter-lean
-     (https://github.com/Julian/tree-sitter-lean) grammar instead of
-     from regular expressions.  Nael offers to install that grammar; see
-     ‘nael-grammar-recipe’ and the _Grammar_ section of the
-     _Configuration_ chapter.
-   • Nael now requires Emacs version 30.1 (instead of 29.1).
-   • New: Indentation.  Previous versions had no indentation rules of
-     their own, so ‘TAB’ fell back to ‘indent-relative’, which merely
-     copies the indentation of the line above.  See the new
-     ‘nael-indent-offset’ and ‘nael-indent-signature-offset’ options.
-   • New: Outline headings for declarations, namespaces and sections,
-     i.e.  ‘outline-minor-mode’ folds Lean code now.
-   • New: List motion across bracketed terms, Lean's Unicode brackets
-     included, i.e.  ‘forward-sexp’, ‘down-list’, ‘backward-up-list’ and
-     ‘show-paren-mode’ know about ‘⟨…⟩’, ‘⦃…⦄’ and their kin now.
-   • How much is highlighted is governed by the Emacs-wide
-     ‘treesit-font-lock-level’ option now.  At its default value of 3,
-     more of the syntax is highlighted than before; set it to 2 for a
-     calmer buffer.
-   • Imenu now groups definitions by kind — _Definition_, _Namespace_,
-     _Theorem_ and _Type_ — instead of listing them all in one flat
-     index.
-   • Removed, as tree-sitter replaces them: the variables
-     ‘nael-font-lock-defaults’, ‘nael-imenu-generic-expression’,
-     ‘nael-syntax-definition’ and ‘nael-syntax-definition-pre’, as well
-     as the functions ‘nael-navigation-defun-beginning’,
-     ‘nael-navigation-defun-end’ and ‘nael-navigation-defun-name’.
-   • The syntax table no longer treats ‘«’ and ‘»’ as comment
-     delimiters.  Escaped identifiers like ‘«foo bar»’ are symbols,
-     which is what they are to Lean.
-   • ‘nael-mode’ declares ‘lean-ts-mode’ as one of its parent modes, so
-     configuration that others wrote for that name applies to Nael too.
-
-
-File: elph.info,  Node: Version 082 from 2026-02-22,  Next: Version 080 from 2026-12-16,  Prev: Version 090 from 2026-10-07,  Up: Changelog
-
-5.3 Version 0.8.2 from 2026-02-22
-=================================
-
-   • Improved rules for Font-Lock: Highlight identifiers in their
-     definitions.  For example, in “def foo : Nat := 123”, ‘foo’ will be
-     highlighted (via Font-Lock).
-
-
-File: elph.info,  Node: Version 080 from 2026-12-16,  Next: Version 070 from 2025-12-15,  Prev: Version 082 from 2026-02-22,  Up: Changelog
-
-5.4 Version 0.8.0 from 2026-12-16
-=================================
-
-   • Fix bugs related to automatic abbreviation expansion:
-   • Backslash-dot-space now correctly expands to middledot-space, all
-     while the cursor is positioned after the space character.
-   • Adjacent abbreviations expand correctly, i.e.
-     backslash-dot-backslash expands the first abbreviation, resulting
-     in middledot-backslash.
-   • Two abbreviations have been dropped, namely backslash and
-     plus-space.
-
-
-File: elph.info,  Node: Version 070 from 2025-12-15,  Next: Version 062 from 2025-11-30,  Prev: Version 080 from 2026-12-16,  Up: Changelog
-
-5.5 Version 0.7.0 from 2025-12-15
-=================================
-
-   • Remove the ‘nael-markdown’ package.  Move its code into ‘nael’
-     package instead.  (Wrapped into ‘with-eval-after-load’.)
-   • ‘nael’ is now on Melpa (https://melpa.org/#/nael) and Melpa-Stable
-     (https://stable.melpa.org/#/nael).  ‘nael-lsp’ is not there yet.
-     (Addendum: ‘nael-lsp’ is available on Melpa (and Melpa-Stable) too,
-     since )
-
-
-File: elph.info,  Node: Version 062 from 2025-11-30,  Next: Version 060 from 2025-11-30,  Prev: Version 070 from 2025-12-15,  Up: Changelog
-
-5.6 Version 0.6.2 from 2025-11-30
-=================================
-
-   • Re-add readme as .texi and .info to repository because Nael might
-     soon be added to Melpa which won't build Info manuals itself.
-
-
-File: elph.info,  Node: Version 060 from 2025-11-30,  Prev: Version 062 from 2025-11-30,  Up: Changelog
-
-5.7 Version 0.6.0 from 2025-11-30
-=================================
-
-   • Remove .texi, .info, and -autoloads.el files from repository.
-     Thus, don't load autoloads-files from other Elisp sources.  This
-     makes Nael compatible with package-vc.
-   • build.el: Only build files/targets passed as command-line
-     arguments.  Valid arguments are abbreviations, autoloads, compile,
-     info and root-readme.
-   • dir-locals.el: Remove an assignment of a non-core Emacs variable
-     which lead to Emacs asking for confirmation.
-   • README: Provide installation instructions via
-     package-vc-selected-packages and use-package :vc.
-   • Add several autoload-cookies.  This allows for simpler use-package
-     expressions.
-   • README: Add changelog chapter.
-   • nael, nael-abbrev:
-        • Rename nael-abbrev-table-only-singletons to
-          nael-abbrev-singleton-table.
-        • Rename nael-abbrev-table-only-skeletons to
-          nael-abbrev-skeleton-table.
-
-
-File: elph.info,  Node: License and Maintenance,  Prev: Changelog,  Up: Top
-
-6 License and Maintenance
+5 License and Maintenance
 *************************
 
 ELPH is effectively licensed under GNU GPL version 3 only.  More
 precisely, it is licensed under Apache-2.0 and sublicensed under
 GPL-3.0.
 
-   ELPH is maintained by _Tristan Ravitch_.  It is a fork of Nael, which
-is maintained by _Mekeor Melire_ (mekeor@posteo.de
+   ELPH is maintained by _Tristan Ravitch_ on Github
+(https://github.com/travitch/elph).  It is a fork of Nael, which is
+maintained by _Mekeor Melire_ (mekeor@posteo.de
 <mailto:mekeor@posteo.de>) on Codeberg
 (https://codeberg.org/mekeor/nael).
 
 
 Tag Table:
 Node: Top192
-Node: Get Started2558
-Node: Usage3154
-Node: Configuration13846
-Node: Grammar14721
-Node: Highlighting15857
-Node: Semantic highlighting16760
-Node: Indentation20154
-Node: Info view21415
-Node: Elaboration progress26046
-Node: Restarting files27558
-Node: Input method29394
-Node: Installation31049
-Node: Installation from Melpa31914
-Node: Installation from Sources32933
-Node: Manual Installation33164
-Node: Installation via package-vc33969
-Ref: Installation via package-vc-selected-packages34642
-Ref: Installation via use-package vc35499
-Node: Changelog36140
-Node: Unreleased36662
-Node: Version 090 from 2026-10-0743136
-Node: Version 082 from 2026-02-2245566
-Node: Version 080 from 2026-12-1645962
-Node: Version 070 from 2025-12-1546607
-Node: Version 062 from 2025-11-3047206
-Node: Version 060 from 2025-11-3047559
-Node: License and Maintenance48657
+Node: Get Started2465
+Node: Usage3143
+Node: Info view (tactic state expected type messages and hover)3609
+Node: Elaboration progress8015
+Node: Changed dependent files8704
+Node: Unicode input9996
+Node: Navigation10968
+Node: Indentation12719
+Node: Comments14557
+Node: Loogle search14974
+Node: Configuration15665
+Node: Grammar16581
+Node: Highlighting17719
+Node: Markdown in doc comments18661
+Node: Semantic highlighting19839
+Node: Indentation (1)23301
+Node: Info view24566
+Node: Elaboration progress (1)29205
+Node: Restarting files30721
+Node: Input method32561
+Node: Installation34216
+Node: Installation from Sources35067
+Node: Manual Installation35266
+Node: Installation via package-vc36071
+Ref: Installation via package-vc-selected-packages36716
+Ref: Installation via use-package vc37573
+Node: License and Maintenance38214
 
 End Tag Table
 
