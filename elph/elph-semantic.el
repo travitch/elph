@@ -40,7 +40,10 @@
 ;;   region.  Inside, it leaves out the tree-sitter features that the
 ;;   server's tokens supersede (see `elph-semantic-treesit-policy'),
 ;;   and within the parse errors of tree-sitter all but the lexical
-;;   ones, then adds the faces of the tokens.
+;;   ones, then adds the faces of the tokens.  Doc comments with
+;;   tokens are in the Verso format, whose markup the server
+;;   highlights: they do without the Markdown highlighting of
+;;   tree-sitter (see `elph-semantic-verso-features').
 ;;
 ;; The Lean server classifies keywords that begin like an identifier
 ;; (`fun', `theorem', `#check'), local variables, projections, the
@@ -120,11 +123,21 @@ projections: ELPH's features `keyword', `preprocessor', `variable' and
   :group 'elph-semantic)
 
 (defcustom elph-semantic-lexical-features
-  '(binder-notation bracket comment delimiter escape-sequence number
-                    operator string string-interpolation)
+  '(binder-notation bracket comment delimiter escape-sequence markdown
+                    number operator string string-interpolation)
   "Tree-sitter features that are about tokens rather than structure.
 They do not depend on how tree-sitter parses the code around them, so
 they stay within its parse errors; see `elph-semantic-treesit-policy'."
+  :type '(repeat symbol)
+  :set #'elph-semantic--set-option
+  :group 'elph-semantic)
+
+(defcustom elph-semantic-verso-features '(markdown)
+  "Tree-sitter features left out of the doc comments that Lean highlights.
+The Lean server highlights the markup of doc comments in the Verso
+format, but not of those in Markdown.  In covered text, doc comments
+with semantic tokens get the tree-sitter features of the covered text
+except these."
   :type '(repeat symbol)
   :set #'elph-semantic--set-option
   :group 'elph-semantic)
@@ -535,7 +548,10 @@ flushed."
             (if elph-semantic--covered
                 (set-marker elph-semantic--covered frontier)
               (setq elph-semantic--covered (copy-marker frontier)))
-            (elph-semantic--flush (min start old-covered frontier)
+            ;; The tokens of a doc comment decide how all of it is
+            ;; highlighted; see `elph-semantic-verso-spans'.
+            (elph-semantic--flush (elph-semantic--doc-comment-start
+                                   (min start old-covered frontier))
                                   (max frontier old-covered))))))))
 
 (defun elph-semantic--restart-line (data old valid-lines)
@@ -643,6 +659,35 @@ them, for the parse errors in covered text."
         (setq elph-semantic--settings-cache (cons key settings))
         settings))))
 
+(defvar-local elph-semantic--verso-settings-cache nil
+  "(KEY . SETTINGS): the settings of `elph-semantic--verso-settings'.")
+
+(defun elph-semantic--verso-settings (settings)
+  "Return SETTINGS, (COVERED . ERROR), for the Verso doc comments.
+That is, without `elph-semantic-verso-features'."
+  (let ((key (cons settings elph-semantic-verso-features)))
+    (if (and elph-semantic--verso-settings-cache
+             (eq (car key) (car (car elph-semantic--verso-settings-cache)))
+             (eq (cdr key) (cdr (car elph-semantic--verso-settings-cache))))
+        (cdr elph-semantic--verso-settings-cache)
+      (let* ((drop (lambda (list)
+                     (mapcar (lambda (setting)
+                               (if (memq (treesit-font-lock-setting-feature
+                                          setting)
+                                         elph-semantic-verso-features)
+                                   (let ((copy (copy-sequence setting)))
+                                     (setf (nth 1 copy) nil)
+                                     copy)
+                                 setting))
+                             list)))
+             (covered (funcall drop (car settings)))
+             (verso (cons covered
+                          (if (eq (car settings) (cdr settings))
+                              covered
+                            (funcall drop (cdr settings))))))
+        (setq elph-semantic--verso-settings-cache (cons key verso))
+        verso))))
+
 (defun elph-semantic--restrict-settings (keep)
   "Return a copy of `treesit-font-lock-settings' with only KEEP enabled.
 KEEP is a predicate of features.  Settings that are disabled stay so."
@@ -713,6 +758,46 @@ merged.  A parse error is an ERROR node, see
                 (push (cons b e) merged)))))
         (nreverse merged)))))
 
+(defvar elph-doc-comment-query)
+
+(defvar elph-semantic--doc-query nil
+  "Compiled `elph-doc-comment-query', or nil until needed.")
+
+(defun elph-semantic--doc-query ()
+  "Return the compiled query that captures doc comments."
+  (or elph-semantic--doc-query
+      (setq elph-semantic--doc-query
+            (treesit-query-compile 'lean elph-doc-comment-query t))))
+
+(defun elph-semantic--doc-comments (beg end)
+  "Return the doc comments between BEG and END, as a sorted list of nodes."
+  (when-let* ((root (elph-semantic--root)))
+    (sort (mapcar #'cdr (treesit-query-capture
+                         root (elph-semantic--doc-query) beg end))
+          (lambda (a b) (< (treesit-node-start a) (treesit-node-start b))))))
+
+(defun elph-semantic-verso-spans (beg end)
+  "Return the spans of Verso doc comments between BEG and END, sorted.
+Each is (BEG . END), clipped to BEG and END.  A Verso doc comment is
+one with semantic tokens: the Lean server highlights the markup of
+those only."
+  (let ((spans nil))
+    (dolist (node (elph-semantic--doc-comments beg end))
+      (let ((b (treesit-node-start node))
+            (e (treesit-node-end node)))
+        (when (and (text-property-not-all b e 'elph-semantic nil)
+                   (< (max beg b) (min end e)))
+          (push (cons (max beg b) (min end e)) spans))))
+    (nreverse spans)))
+
+(defun elph-semantic--doc-comment-start (pos)
+  "Return the start of the doc comment around POS, or POS."
+  (let ((node (car (elph-semantic--doc-comments
+                    pos (min (1+ pos) (point-max))))))
+    (if (and node (< (treesit-node-start node) pos))
+        (treesit-node-start node)
+      pos)))
+
 (defun elph-semantic--fontify-treesit (settings beg end loudly)
   "Fontify BEG to END with tree-sitter and SETTINGS; LOUDLY as usual."
   (when (< beg end)
@@ -780,6 +865,22 @@ merged.  A parse error is an ERROR node, see
                   (setq from to)))))
           (setq pos next))))))
 
+(defun elph-semantic--fontify-covered (settings beg end loudly)
+  "Fontify BEG to END, in covered text, with tree-sitter.
+SETTINGS is (COVERED . ERROR): ERROR is for the parse errors, COVERED
+for the rest.  LOUDLY as usual."
+  (when (< beg end)
+    (if (eq (car settings) (cdr settings))
+        (elph-semantic--fontify-treesit (car settings) beg end loudly)
+      (let ((pos beg))
+        (pcase-dolist (`(,error-beg . ,error-end)
+                       (elph-semantic-error-spans beg end))
+          (elph-semantic--fontify-treesit (car settings) pos error-beg loudly)
+          (elph-semantic--fontify-treesit (cdr settings) error-beg error-end
+                                          loudly)
+          (setq pos error-end))
+        (elph-semantic--fontify-treesit (car settings) pos end loudly)))))
+
 ;;;###autoload
 (defun elph-semantic-fontify-region (beg end &optional loudly)
   "Fontify the text between BEG and END, as `elph-mode' does.
@@ -789,7 +890,9 @@ With it, the covered region, where the Lean server's semantic tokens
 are authoritative, gets the tree-sitter features that
 `elph-semantic-treesit-policy' keeps, but only the lexical ones within
 parse errors, and then the faces of the tokens; the rest of the text
-gets all of tree-sitter.  LOUDLY is passed on to tree-sitter."
+gets all of tree-sitter.  Within covered doc comments that have tokens,
+the Verso ones, `elph-semantic-verso-features' are left out too.
+LOUDLY is passed on to tree-sitter."
   (if (not (bound-and-true-p elph-semantic-mode))
       (treesit-font-lock-fontify-region beg end loudly)
     (elph-semantic--settle)
@@ -798,16 +901,14 @@ gets all of tree-sitter.  LOUDLY is passed on to tree-sitter."
         (let* ((end* (min end covered))
                (settings (elph-semantic--settings))
                (pos beg))
-          (if (eq (car settings) (cdr settings))
-              (elph-semantic--fontify-treesit (car settings) beg end* loudly)
-            (pcase-dolist (`(,error-beg . ,error-end)
-                           (elph-semantic-error-spans beg end*))
-              (elph-semantic--fontify-treesit (car settings) pos error-beg
-                                              loudly)
-              (elph-semantic--fontify-treesit (cdr settings) error-beg
-                                              error-end loudly)
-              (setq pos error-end))
-            (elph-semantic--fontify-treesit (car settings) pos end* loudly))
+          (pcase-dolist (`(,verso-beg . ,verso-end)
+                         (elph-semantic-verso-spans beg end*))
+            (elph-semantic--fontify-covered settings pos verso-beg loudly)
+            (elph-semantic--fontify-covered
+             (elph-semantic--verso-settings settings)
+             verso-beg verso-end loudly)
+            (setq pos verso-end))
+          (elph-semantic--fontify-covered settings pos end* loudly)
           (elph-semantic--paint beg end*)))
       (when (< covered end)
         (treesit-font-lock-fontify-region (max beg covered) end loudly))))
@@ -831,7 +932,8 @@ gets all of tree-sitter.  LOUDLY is passed on to tree-sitter."
         elph-semantic--change nil
         elph-semantic--stale-from nil
         elph-semantic--data nil
-        elph-semantic--settings-cache nil)
+        elph-semantic--settings-cache nil
+        elph-semantic--verso-settings-cache nil)
   (save-restriction
     (widen)
     (with-silent-modifications

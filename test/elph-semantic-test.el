@@ -222,6 +222,12 @@ Skip unless the Lean grammar is installed."
                   collect (treesit-font-lock-setting-feature setting)))
         #'string<))
 
+(defun elph-semantic-test-lexical ()
+  "Return the lexical features enabled at level 3, sorted."
+  (append '(binder-notation comment escape-sequence)
+          (and (elph--doc-comment-markdown-p) '(markdown))
+          '(number string string-interpolation)))
+
 (ert-deftest elph-semantic-test-settings ()
   "The settings for covered text follow `elph-semantic-treesit-policy'."
   (elph-semantic-test-with-elph "def a := 1\n"
@@ -235,8 +241,7 @@ Skip unless the Lean grammar is installed."
                        (cl-set-difference all '(keyword preprocessor
                                                         property variable))))
         (should (equal (elph-semantic-test-enabled (cdr settings))
-                       '(binder-notation comment escape-sequence number
-                                         string string-interpolation)))
+                       (elph-semantic-test-lexical)))
         ;; Cached until something changes.
         (should (eq settings (elph-semantic--settings)))
         ;; The buffer's settings are left alone.
@@ -256,8 +261,7 @@ Skip unless the Lean grammar is installed."
       (let* ((elph-semantic-treesit-policy 'lexical)
              (settings (elph-semantic--settings)))
         (should (equal (elph-semantic-test-enabled (car settings))
-                       '(binder-notation comment escape-sequence number
-                                         string string-interpolation)))
+                       (elph-semantic-test-lexical)))
         (should (equal (car settings) (cdr settings))))
       (let* ((elph-semantic-treesit-policy '(comment definition operator))
              (settings (elph-semantic--settings)))
@@ -618,6 +622,43 @@ Skip unless the Lean grammar is installed."
       (setq-local font-lock-fontify-syntactically-function
                   #'treesit-font-lock-fontify-region)
       (should (equal (elph-semantic-test-faces-string) ours)))))
+
+(ert-deftest elph-semantic-test-fontify-verso ()
+  "Doc comments with tokens, in the Verso format, do without Markdown."
+  (elph-semantic-test-with-elph
+      (concat "/-- Plain *emph*. -/\n"
+              "def a := 1\n"
+              "\n"
+              "/-- Verso *emph*\n"
+              "with `code`. -/\n"
+              "def b := 2\n")
+    (skip-unless (elph--doc-comment-markdown-p))
+    (font-lock-ensure)
+    (should (elph-semantic-test-has-face-p 'markdown-ts-emphasis "emph"))
+    (should (elph-semantic-test-has-face-p 'markdown-ts-emphasis "emph" 2))
+    (elph-semantic-mode 1)
+    (elph-semantic-test-wait)
+    ;; Covered, but no tokens: Markdown it is.
+    (elph-semantic--apply (elph-semantic-test-data nil) (point-max))
+    (font-lock-ensure)
+    (should (elph-semantic-test-has-face-p 'markdown-ts-emphasis "emph" 2))
+    (should (elph-semantic-test-has-face-p 'markdown-ts-code-span "code"))
+    ;; A token on the last line of the second comment.  Only the
+    ;; tokens from that line on are new, yet the whole comment is
+    ;; fontified anew, without Markdown.
+    (elph-semantic--apply (elph-semantic-test-data '((4 5 6 string)))
+                          (point-max))
+    (font-lock-ensure)
+    (should (elph-semantic-test-has-face-p 'markdown-ts-emphasis "emph"))
+    (should-not (elph-semantic-test-has-face-p 'markdown-ts-emphasis
+                                               "emph" 2))
+    (should (elph-semantic-test-has-face-p 'font-lock-doc-face "emph" 2))
+    (should-not (elph-semantic-test-has-face-p 'markdown-ts-code-span "code"))
+    (should (elph-semantic-test-has-face-p 'font-lock-string-face "code"))
+    ;; The token gone, Markdown is back.
+    (elph-semantic--apply (elph-semantic-test-data nil) (point-max))
+    (font-lock-ensure)
+    (should (elph-semantic-test-has-face-p 'markdown-ts-emphasis "emph" 2))))
 
 (ert-deftest elph-semantic-test-option ()
   "Turning `elph-semantic-highlighting' off turns the mode off."

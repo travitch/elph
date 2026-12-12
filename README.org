@@ -136,6 +136,12 @@ How much of the syntax is highlighted is governed by the Emacs-wide ~treesit-fon
 
 To highlight only some of what a level offers, remove features from ~elph-font-lock-feature-list~ before ELPH is loaded, or call ~treesit-font-lock-recompute-features~ in a buffer-local hook.
 
+*** Markdown in doc comments
+
+Doc comments (=/-- … -/= and =/-! … -/=) are written in Markdown, and from level 1 on ELPH highlights their headings, emphasis, code, links and lists with the faces of ~markdown-ts-mode~, on top of ~font-lock-doc-face~ (the feature ~markdown~).  This needs the tree-sitter grammars ~markdown~ and ~markdown-inline~, which =M-x treesit-install-language-grammar= installs with the recipes of ~markdown-ts-mode~; without them, doc comments get ~font-lock-doc-face~ only.  Set ~elph-doc-comment-markdown~ to =nil= to turn the Markdown highlighting off.
+
+Each doc comment is parsed on its own, without the indentation that Lean strips from docstrings — the least indentation of the lines after the first — so that the text of an indented doc comment, such as that of a structure field, does not read as a code block.  Doc comments in the Verso format, whose markup the Lean server highlights, do without it where the server has done so (see below, and ~elph-semantic-verso-features~).
+
 ** Semantic highlighting
 
 When Eglot is attached, the Lean language server supplies semantic highlighting of its own: it tells keywords and local variables apart for sure where it has elaborated the code, even in notations, macros and commands that the tree-sitter grammar does not know.  ELPH hands highlighting over from tree-sitter to the server there (~elph-semantic-mode~), rather than adding the server's faces on top of tree-sitter's, which would let tree-sitter's mistakes show through:
@@ -143,7 +149,7 @@ When Eglot is attached, the Lean language server supplies semantic highlighting 
 - ELPH requests the server's semantic tokens itself, after you pause typing and as the server makes progress, and turns the client's own semantic highlighting (~eglot-semantic-tokens-mode~) off in ELPH buffers meanwhile.
 - The tokens count for the text that the server had elaborated when they were requested.  An edit hands the top-level command it touches, and everything after it, back to tree-sitter until the server has caught up.
 - In that text, tree-sitter's features for what the server classifies itself — ~keyword~, ~preprocessor~, ~variable~ and ~property~, see ~elph-semantic-superseded-features~ — are left out, and the server's faces are added to the rest.  Within the parse errors of tree-sitter, where it evidently misunderstood code that Lean elaborated, only its lexical features are kept: comments, strings, numbers and punctuation (~elph-semantic-lexical-features~).
-- The server classifies only keywords that begin like an identifier (=fun=, =theorem=, =#check=), local variables, projections, recursive functions where they are bound, =sorry=-like tactics and the markup of Verso doc comments.  Everything else — declared names, types, constants, numbers, strings, comments, operators, symbolic keywords such as =∀= and =λ=, attributes and named arguments — stays with tree-sitter.
+- The server classifies only keywords that begin like an identifier (=fun=, =theorem=, =#check=), local variables, projections, recursive functions where they are bound, =sorry=-like tactics and the markup of Verso doc comments, which then do without tree-sitter's Markdown highlighting.  Everything else — declared names, types, constants, numbers, strings, comments, operators, symbolic keywords such as =∀= and =λ=, attributes and named arguments — stays with tree-sitter.
 
 The options:
 

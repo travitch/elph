@@ -594,7 +594,7 @@ character, which is all `node-is' ever looks at.")
   "`treesit-font-lock-settings' for `elph-mode'.")
 
 (defvar elph-font-lock-feature-list
-  '((comment definition)
+  '((comment definition markdown)
     (attribute binder-notation keyword preprocessor string warning)
     (builtin constant escape-sequence number string-interpolation
              type)
@@ -607,7 +607,167 @@ fourth list are disabled.  Enable or disable individual features with
 
 Where the Lean server has elaborated the code, `elph-semantic' turns
 off some of these features in favour of the server's semantic
-highlighting; see `elph-semantic-treesit-policy'.")
+highlighting; see `elph-semantic-treesit-policy'.
+
+The feature `markdown' highlights the Markdown of doc comments; see
+`elph-doc-comment-markdown'.")
+
+;;;; Markdown in doc comments:
+
+;; Each doc comment gets a local parser of the `markdown' grammar, and
+;; each of its inlines one of `markdown-inline', as in
+;; `markdown-ts-mode'.  The parsers see the text of the comment without
+;; its delimiters and without the indentation that Lean strips from
+;; docstrings, so that an indented docstring does not read as a code
+;; block.  The faces are those of `markdown-ts-mode', added to
+;; `font-lock-doc-face'.  Where the Lean server highlights a Verso doc
+;; comment, `elph-semantic' leaves the feature `markdown' out.
+
+(defcustom elph-doc-comment-markdown t
+  "Whether to highlight the Markdown of doc comments.
+This needs the tree-sitter grammars `markdown' and `markdown-inline',
+which `treesit-install-language-grammar' installs; see
+`markdown-ts-mode'.  The change applies to buffers whose mode is
+turned on afterwards.  The faces are those of `markdown-ts-mode', in
+the feature `markdown' of `elph-font-lock-feature-list'."
+  :type 'boolean
+  :group 'elph)
+
+(defconst elph-doc-comment-query
+  '([(doc_comment) (module_doc_comment)] @doc
+    ;; The grammar takes some `/-!' comments for block comments.
+    ((block_comment) @doc (:match "\\`/-[-!]" @doc)))
+  "Query capturing the doc comments of the Lean grammar.")
+
+(defun elph-doc-comment-text-ranges (node &optional _offset)
+  "Return the ranges of the text of the doc comment NODE, a list.
+They span the comment without its delimiters, `/--' or `/-!' and
+`-/', and without the indentation that Lean removes from docstrings,
+as Lean's `String.removeLeadingSpaces' does: the least indentation of
+the lines after the first that are not blank is taken off every line,
+the first one included.  The ranges include the newlines.  This is a
+`:range-fn' for `treesit-range-rules'."
+  (save-excursion
+    (save-restriction
+      (widen)
+      (let* ((start (treesit-node-start node))
+             (end (treesit-node-end node))
+             (beg (min end (+ start 3)))
+             (stop (if (and (<= beg (- end 2))
+                            (string= (buffer-substring-no-properties
+                                      (- end 2) end)
+                                     "-/"))
+                       (- end 2)
+                     end))
+             (indent nil)
+             (ranges nil)
+             (pos beg))
+        (goto-char beg)
+        (while (search-forward "\n" stop t)
+          (let ((bol (point)))
+            (skip-chars-forward " \t" stop)
+            (unless (or (>= (point) stop) (eolp))
+              (setq indent (min (or indent most-positive-fixnum)
+                                (- (point) bol))))))
+        (setq indent (or indent 0))
+        (while pos
+          (goto-char pos)
+          (skip-chars-forward " \t" (min stop (+ pos indent)))
+          (let ((from (point)))
+            (if (search-forward "\n" stop t)
+                (setq pos (point))
+              (goto-char stop)
+              (setq pos nil))
+            (when (< from (point))
+              (push (cons from (point)) ranges))))
+        (or (nreverse ranges) (list (cons beg beg)))))))
+
+(defun elph--doc-comment-markdown-p ()
+  "Return non-nil if doc comments can get their Markdown highlighted."
+  (and elph-doc-comment-markdown
+       (treesit-ready-p 'markdown t)
+       (treesit-ready-p 'markdown-inline t)))
+
+(defun elph--doc-comment-range-settings ()
+  "Return the `treesit-range-settings' for the Markdown of doc comments."
+  (treesit-range-rules
+   :embed 'markdown
+   :host 'lean
+   :local t
+   :range-fn #'elph-doc-comment-text-ranges
+   elph-doc-comment-query
+
+   :embed 'markdown-inline
+   :host 'markdown
+   :local t
+   '((inline) @markdown-inline)))
+
+(defvar elph--markdown-font-lock-settings
+  (treesit-font-lock-rules
+   :language 'markdown
+   :feature 'markdown
+   :override 'prepend
+   '(((atx_heading (atx_h1_marker)) @markdown-ts-heading-1)
+     ((atx_heading (atx_h2_marker)) @markdown-ts-heading-2)
+     ((atx_heading (atx_h3_marker)) @markdown-ts-heading-3)
+     ((atx_heading (atx_h4_marker)) @markdown-ts-heading-4)
+     ((atx_heading (atx_h5_marker)) @markdown-ts-heading-5)
+     ((atx_heading (atx_h6_marker)) @markdown-ts-heading-6)
+     ((setext_heading (setext_h1_underline)) @markdown-ts-heading-1)
+     ((setext_heading (setext_h2_underline)) @markdown-ts-heading-2)
+     (block_quote) @markdown-ts-block-quote
+     (code_fence_content) @markdown-ts-code-block
+     (indented_code_block) @markdown-ts-indented-code-block
+     (thematic_break) @markdown-ts-thematic-break
+     (html_block) @markdown-ts-html-block
+     (pipe_table) @markdown-ts-table
+     (link_reference_definition (link_label) @markdown-ts-link)
+     (link_reference_definition (link_destination)
+                                @markdown-ts-link-destination)
+     (link_reference_definition (link_title) @markdown-ts-link-destination))
+
+   :language 'markdown
+   :feature 'markdown
+   :override 'prepend
+   '([(atx_h1_marker) (atx_h2_marker) (atx_h3_marker) (atx_h4_marker)
+      (atx_h5_marker) (atx_h6_marker) (setext_h1_underline)
+      (setext_h2_underline) (block_quote_marker)
+      (fenced_code_block_delimiter)]
+     @markdown-ts-delimiter
+     [(list_marker_star) (list_marker_plus) (list_marker_minus)
+      (list_marker_dot) (list_marker_parenthesis)]
+     @markdown-ts-list-marker
+     (info_string (language) @markdown-ts-language-keyword))
+
+   :language 'markdown-inline
+   :feature 'markdown
+   :override 'prepend
+   '((code_span) @markdown-ts-code-span
+     (emphasis) @markdown-ts-emphasis
+     (strong_emphasis) @markdown-ts-bold
+     (strikethrough) @markdown-ts-strikethrough
+     (inline_link (link_text) @markdown-ts-link)
+     (full_reference_link (link_text) @markdown-ts-link)
+     (collapsed_reference_link (link_text) @markdown-ts-link)
+     (shortcut_link (link_text) @markdown-ts-link)
+     (image (image_description) @markdown-ts-link)
+     (link_destination) @markdown-ts-link-destination
+     (inline_link (link_title) @markdown-ts-link-destination)
+     [(uri_autolink) (email_autolink)] @markdown-ts-link
+     (html_tag) @markdown-ts-html-tag
+     (latex_block) @markdown-ts-latex)
+
+   :language 'markdown-inline
+   :feature 'markdown
+   :override 'prepend
+   '([(emphasis_delimiter) (code_span_delimiter)] @markdown-ts-delimiter
+     (inline_link ["[" "]" "(" ")"] @markdown-ts-delimiter)
+     (full_reference_link ["[" "]"] @markdown-ts-delimiter)
+     (collapsed_reference_link ["[" "]"] @markdown-ts-delimiter)
+     (shortcut_link ["[" "]"] @markdown-ts-delimiter)
+     (image ["!" "[" "]" "(" ")"] @markdown-ts-delimiter)))
+  "`treesit-font-lock-settings' for the Markdown of doc comments.
+They add the faces of `markdown-ts-mode' to `font-lock-doc-face'.")
 
 ;;;; Indentation:
 
@@ -673,7 +833,7 @@ its own arguments — the term of a `#'-command, the value of a
 A line in the middle of a multi-line comment or string literal has no
 NODE of its own, since the enclosing token started earlier; in that case
 PARENT is the token itself."
-  (let ((node (or node parent (treesit-node-at bol))))
+  (let ((node (or node parent (treesit-node-at bol 'lean))))
     (and node
          (string-match-p elph--text-regexp (treesit-node-type node))
          (< (treesit-node-start node) bol))))
@@ -1645,6 +1805,19 @@ it stops.  ElDoc keeps showing everything else."
                 elph--font-lock-settings)
     (setq-local treesit-font-lock-feature-list
                 elph-font-lock-feature-list)
+    ;; Markdown in doc comments, parsed by local parsers:
+    (when (elph--doc-comment-markdown-p)
+      ;; For its faces.
+      (require 'markdown-ts-mode)
+      (setq-local treesit-font-lock-settings
+                  (append elph--font-lock-settings
+                          elph--markdown-font-lock-settings))
+      (setq-local treesit-range-settings
+                  (elph--doc-comment-range-settings)))
+    ;; Everything but font-lock is about Lean, even within doc
+    ;; comments: navigation, things, outlines and so on.
+    (setq-local treesit-language-at-point-function
+                (lambda (_pos) 'lean))
     ;; Indentation:
     (setq-local treesit-simple-indent-rules
                 elph-indent-rules)
@@ -1662,7 +1835,12 @@ it stops.  ElDoc keeps showing everything else."
     (setq-local treesit-thing-settings
                 `((lean
                    (list ,elph--bracket-node-regexp)
-                   (text ,elph--text-regexp))))
+                   (text ,elph--text-regexp))
+                  ;; Doc comments are text all along, even where a
+                  ;; function asks for the node at point of their
+                  ;; Markdown parsers, as `forward-sentence' does.
+                  (markdown (text ""))
+                  (markdown-inline (text ""))))
     ;; Imenu:
     (setq-local treesit-simple-imenu-settings
                 elph--imenu-settings)
